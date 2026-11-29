@@ -11,7 +11,7 @@ COMPOSE_ALL := $(COMPOSE) --profile observability --profile hello
 
 .DEFAULT_GOAL := help
 .PHONY: help up down ps logs psql redis-cli rpk stats nuke obs-up obs-down otel-smoke \
-	hello-up hello-down trace-check
+	hello-up hello-down trace-check exit-check
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -75,3 +75,7 @@ hello-down: ## Stop Traefik and the hello services (observability keeps running)
 
 trace-check: ## One trace through Traefik and a service, checked in Tempo; another route: make trace-check path=/flask/hello
 	uv run python platform/trace_check.py $(path)
+
+# The Phase 0 exit check: one request through all three frameworks, one trace, logs joined.
+exit-check: ## One request: Traefik -> Django -> Flask -> FastAPI; fails unless Tempo shows one chained trace
+	uv run python platform/trace_check.py --chain traefik,hello-django,hello-flask,hello-fastapi /django/chain

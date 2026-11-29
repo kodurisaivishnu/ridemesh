@@ -186,6 +186,8 @@ services:
     environment:
       <<: *otel-env
       OTEL_SERVICE_NAME: hello-flask
+      # Next hop of /chain (the Phase 0 exit check): direct by Compose name, not through Traefik.
+      NEXT_URL: http://hello-fastapi:8000/hello
     mem_limit: 128m
     healthcheck: *hello-healthcheck
 
@@ -198,6 +200,8 @@ services:
     environment:
       <<: *otel-env
       OTEL_SERVICE_NAME: hello-django
+      # Next hop of /chain (the Phase 0 exit check): direct by Compose name, not through Traefik.
+      NEXT_URL: http://hello-flask:8000/chain
     mem_limit: 128m
     healthcheck: *hello-healthcheck
 

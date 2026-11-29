@@ -7,6 +7,8 @@ Phase 0 hello service: one FastAPI route behind Traefik, traced with OpenTelemet
 | `GET /hello` | `{"service": "hello-fastapi", "message": "hello", "time": "<UTC ISO 8601>"}`, and logs `said hello` |
 | `GET /healthz` | `{"status": "ok"}`; used by the healthcheck, left out of traces |
 
+`/hello` is also the end of the Phase 0 exit chain: hello-flask's `/chain` calls it directly (`make exit-check`).
+
 ## Run it in the stack (traced)
 
 ```bash

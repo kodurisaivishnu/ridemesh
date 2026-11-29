@@ -6,6 +6,7 @@ Phase 0 hello service: one Flask route under gunicorn, behind Traefik, traced wi
 | --- | --- |
 | `GET /hello` | `{"service": "hello-flask", "message": "hello", "time": "<UTC ISO 8601>"}`, and logs `said hello` |
 | `GET /healthz` | `{"status": "ok"}`; used by the healthcheck, left out of traces |
+| `GET /chain` | calls `NEXT_URL` (hello-fastapi's `/hello` in Compose) and returns `{"service": "hello-flask", "next": <its answer>}`; logs `chain step`. 502 if the call fails, 500 if `NEXT_URL` is not set. Part of the Phase 0 exit check |
 
 ## Run it in the stack (traced)
 
@@ -48,5 +49,9 @@ The container's command is `opentelemetry-instrument gunicorn --workers 1 ... he
 - **gunicorn** is the WSGI server. It starts a **main** process that opens the port and then **forks** a **worker** process that imports the app and answers requests, one at a time. If the worker crashes or hangs, the main process starts a new one.
 - **The fork and tracing.** `opentelemetry-instrument` starts the OpenTelemetry SDK in the main process, before the fork. The SDK sends spans from a background thread, and a forked child keeps no threads. The SDK registers `os.register_at_fork` handlers that start a new export thread in the child, so the worker's spans reach Tempo. Checked on Day 4.
 - `--worker-tmp-dir /dev/shm`: gunicorn's worker heartbeat file lives in memory, not on the container's overlay filesystem, where slow writes can make gunicorn think the worker is stuck and kill it.
+
+## The chain (Day 5)
+
+`/chain` calls the next service with stdlib `urllib.request.urlopen(NEXT_URL, timeout=2)`. `opentelemetry-instrumentation-urllib` wraps that call: it opens a CLIENT span and adds a `traceparent` header, so the next service's server span joins this trace as its child. The timeout matters because one sync worker serves every request: a hung downstream without one would hang the service. `make exit-check` tests the whole chain.
 
 There is no OpenTelemetry code in `src/`. The Flask instrumentation (built on the generic WSGI one) creates a server span per request and continues the `traceparent` Traefik sends.

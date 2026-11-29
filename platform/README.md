@@ -9,6 +9,7 @@ make otel-smoke  # send a test trace, metric and log line; fails if Grafana can'
 make hello-up    # build and start Traefik and the hello services (and observability)
 make trace-check # request through Traefik; fails unless Tempo shows one trace across both
 make trace-check path=/django/hello  # same, for another route
+make exit-check  # Phase 0 exit check: Traefik -> Django -> Flask -> FastAPI, one trace
 make hello-down  # stop Traefik and the hello services
 make ps          # status and health
 make psql db=trips
@@ -187,6 +188,22 @@ traefik        GET            SERVER   7.4 ms
     hello-fastapi  GET /hello SERVER   2.0 ms
 ```
 
+### The exit check: one trace through all three frameworks
+
+`curl localhost:8080/django/chain` goes through every framework. Each service finds the next in its `NEXT_URL` (Compose) and calls it **directly** by Compose name, not back through Traefik:
+
+```
+traefik        GET              SERVER
+  traefik      ReverseProxy     CLIENT
+    hello-django  GET chain     SERVER
+      hello-django  GET         CLIENT   urllib, adds traceparent
+        hello-flask   GET /chain  SERVER
+          hello-flask   GET       CLIENT   urllib, adds traceparent
+            hello-fastapi GET /hello SERVER (+ 2 ASGI send spans)
+```
+
+The services' outgoing calls join the trace through `opentelemetry-instrumentation-urllib`, with no tracing code. `make exit-check` passes only if every parent link is there and Loki has a log line with the trace id from each service. With a service stopped, the request gets 502, every span on the path is marked ERROR, and the check fails naming the missing link.
+
 Traefik also continues a trace that arrives with a `traceparent`. `make trace-check` ([trace_check.py](trace_check.py)) uses that: it makes its own trace id, sends the request with it, then asks Tempo for exactly that trace until the service's server span appears as a child of a Traefik span. An unknown route (404), a stopped service (502) and a trace without the parent link all fail. A public edge should not trust a client's trace context. See ADR-0004.
 
 ### Security
@@ -217,3 +234,10 @@ Latency was measured from a throwaway container on the Compose network, so both 
 | Latency p50, direct / through Traefik, round 2: Flask / Django | 3.7 / 7.8 ms / 6.1 / 7.0 ms |
 
 The laptop had 9 GiB in swap, so these latencies are noisy (round 1 was up to 2× slower). The direct calls to Django send `Host: localhost`; with its Compose name as host Django answers 400.
+
+### Numbers (day 5)
+
+| What | Value |
+| --- | --- |
+| Spans per chain request | 9: traefik 2, hello-django 2, hello-flask 2, hello-fastapi 3 |
+| Latency through Traefik, `/django/hello` vs `/django/chain` (p50 / p95) | 5.3–6.3 / 8.3–11.1 ms vs 15.5–18.0 / 19.7–22.8 ms |

@@ -7,4 +7,5 @@ from hello_django.api import views
 urlpatterns = [
     path("hello", views.hello),
     path("healthz", views.healthz),
+    path("chain", views.chain),
 ]

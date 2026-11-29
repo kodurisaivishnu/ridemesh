@@ -15,6 +15,7 @@ Facts that shape the choice:
 - **The plan** says: "API gateway: Traefik (simple) or Kong (closer to industry); JWT validation at the edge, rate limits, routing." Phase 5 runs on k3s, which ships Traefik as its built-in ingress.
 - Measured on Day 3 with `hello-fastapi`: image 146 MB; idle process memory Traefik 24 MiB, hello-fastapi 47 MiB; Traefik adds ~1 ms at p50 and ~2 ms at p95 per request.
 - Measured on Day 4: images hello-flask 138 MB, hello-django 165 MB; process memory (main + worker) ~41 MiB and ~43 MiB.
+- Measured on Day 5: the three-service chain through Traefik takes ~10 ms more at p50 than one hop (15–18 ms vs 5–6 ms); `urllib` opens a new connection per call.
 
 ## Decision
 
@@ -46,6 +47,15 @@ Facts that shape the choice:
 - Traefik's built-in OpenTelemetry tracing sends spans to `lgtm:4318`, and the W3C `traceparent` header it adds to each forwarded request makes the service's spans children of Traefik's.
 - Hardening from day one: runs as uid 65534, no Docker socket, `aliasHeadersStrategy: delete` on `web`, no version checks or usage stats.
 
+**Service-to-service calls** *(added on Day 5)*
+
+- A service calls another **directly by its Compose name** (`http://hello-flask:8000/...`), never back through Traefik. The gateway is the door for clients outside; going through it again adds a hop and, later, JWT checks meant for users.
+- The next hop's URL comes from an environment variable set in Compose (`NEXT_URL` in the hello services), so the code does not know the topology.
+- Outgoing HTTP is traced by the client library's instrumentation, still with zero code: `opentelemetry-instrumentation-urllib` wraps `urllib`, opens a CLIENT span and injects `traceparent`, so the callee's server span becomes its child. The sync hello services use stdlib `urllib`; Phase 1's async services need an async client (httpx) and its instrumentation.
+- Every outgoing call has a **timeout** (2 s in the hello services): with one sync worker per container, a hung downstream would otherwise hang the whole service.
+- A failed downstream (refused, timeout, non-2xx, bad JSON) becomes **502** with the failing hop named; no retries yet. The spans on the path are marked ERROR in Tempo (checked on Day 5).
+- `make exit-check` proves the chain Traefik → Django → Flask → FastAPI is one trace with every parent link, and that every service's log line carries its trace id. It fails, naming the missing link, when a service is down.
+
 ## Alternatives considered
 
 | Option | Why not |
@@ -54,6 +64,8 @@ Facts that shape the choice:
 | `opentelemetry-bootstrap -a install` in the Dockerfile | Installs whatever versions are newest at build time, outside `uv.lock`: two builds of the same commit can differ. |
 | Traefik Docker provider (container labels) | Routes would live next to each service in `compose.yaml`, but Traefik would need `/var/run/docker.sock`, which gives root on the laptop even read-only. Routes in files are one more place to edit, which is fine for seven services. |
 | Kong | Closer to what many companies run, with JWT and rate-limit plugins built in. But it is heavier (Nginx + Lua, and a database or a declarative config) where Traefik idles at 24 MiB, and Phase 5's k3s ships Traefik as its ingress, so one gateway works locally and in Kubernetes. |
+| Service-to-service calls through Traefik | One place for routing, but an extra hop per call, and Phase 1's edge JWT checks would apply to internal calls. Services find each other by Compose name (later, Kubernetes Service name). |
+| `requests` or `httpx` for the hello services' outgoing calls | Both have instrumentations and connection reuse; stdlib `urllib` needs no new dependency for two sync hello services. Phase 1 picks the client per service. |
 | Publish each service's port too | Easier to curl, but then a client can skip the gateway, and with it everything the gateway will enforce (JWT, rate limits). |
 | `uv sync --all-packages` instead of listing services in the root dev group | Works, but a plain `uv sync` (which removes what the root does not list) would uninstall the services, and pre-commit's mypy would fail on a fresh clone. |
 

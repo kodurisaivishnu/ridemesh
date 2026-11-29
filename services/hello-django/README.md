@@ -6,6 +6,7 @@ Phase 0 hello service: one plain Django route under gunicorn, behind Traefik, tr
 | --- | --- |
 | `GET /hello` | `{"service": "hello-django", "message": "hello", "time": "<UTC ISO 8601>"}`, and logs `said hello` |
 | `GET /healthz` | `{"status": "ok"}`; used by the healthcheck, left out of traces |
+| `GET /chain` | calls `NEXT_URL` (hello-flask's `/chain` in Compose) and returns `{"service": "hello-django", "next": <its answer>}`; logs `chain step`. 502 if the call fails. The start of the Phase 0 exit check: `make exit-check` |
 
 Other methods get 405 (`require_GET`); an unknown `Host` header gets 400 (see below).
 
@@ -65,4 +66,4 @@ How a request flows: gunicorn's worker calls `application(environ, start_respons
 
 mypy strict uses `django-stubs` (type hints for Django) **without** its mypy plugin. The plugin needs one settings module, and Phase 1 will have two Django services in one repo.
 
-gunicorn and the fork work exactly as in [hello-flask](../hello-flask/README.md#how-it-runs).
+gunicorn and the fork work exactly as in [hello-flask](../hello-flask/README.md#how-it-runs); `/chain` and its tracing as in [hello-flask](../hello-flask/README.md#the-chain-day-5).

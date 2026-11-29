@@ -13,6 +13,7 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.45.1",
     "opentelemetry-instrumentation-django>=0.66b1",
     "opentelemetry-instrumentation-logging>=0.66b1",
+    "opentelemetry-instrumentation-urllib>=0.66b1",
 ]
 
 [build-system]
