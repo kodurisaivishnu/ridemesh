@@ -19,4 +19,5 @@ File names use a three-digit day number so they sort in order: `day-001-2026-10-
 | [001](day-001-2026-10-11.md) | 2026-10-11 | 0 Foundations | Tools, repo layout, core infra in Compose, templates | Done; templates, ADR-0001 and token revoke moved to 002 |
 | [002](day-002-2026-10-12.md) | 2026-10-12 | 0 Foundations | Day 1 carry-over, observability stack (traces, metrics, logs in Grafana), ADR-0001 to 0003 | Done; token revoke moved to 003 |
 | [003](day-003-2026-10-13.md) | 2026-10-13 (worked 10-15) | 0 Foundations | Traefik and the FastAPI hello service, one trace through both; ADR-0004 | Done; token revoke and push still open |
-| [004](day-004-2026-10-27.md) | 2026-10-27 | 0 Foundations | Flask and Django hello services behind Traefik, traced; gunicorn and zero-code tracing | Planned |
+| [004](day-004-2026-10-27.md) | 2026-10-27 (worked 11-28) | 0 Foundations | Flask and Django hello services behind Traefik, traced; gunicorn and zero-code tracing | Done; actual hours not recorded |
+| [005](day-005-2026-11-29.md) | 2026-11-29 | 0 Foundations | Phase 0 exit check: one request through Django → Flask → FastAPI, one trace | Planned |
