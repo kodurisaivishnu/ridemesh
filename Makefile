@@ -61,14 +61,17 @@ obs-down: ## Stop the observability stack (data is kept)
 otel-smoke: ## Send a test span, metric and log line to the observability stack
 	uv run python platform/otel_smoke.py
 
+# One hello service per framework (Phase 0).
+HELLO := hello-fastapi hello-flask hello-django
+
 # Not the core stack: the hello services need only observability. --build rebuilds the
 # images when their code changed (seconds, thanks to the layer cache).
 hello-up: .env ## Build and start Traefik and the hello services, with observability; waits until healthy
-	$(COMPOSE_ALL) up -d --wait --build lgtm traefik hello-fastapi
-	@echo "Try: curl localhost:$$(grep -E '^TRAEFIK_PORT=' .env | cut -d= -f2 | grep . || echo 8080)/fastapi/hello"
+	$(COMPOSE_ALL) up -d --wait --build lgtm traefik $(HELLO)
+	@echo "Try: curl localhost:$$(grep -E '^TRAEFIK_PORT=' .env | cut -d= -f2 | grep . || echo 8080)/fastapi/hello  (or /flask/hello, /django/hello)"
 
 hello-down: ## Stop Traefik and the hello services (observability keeps running)
-	$(COMPOSE_ALL) down traefik hello-fastapi
+	$(COMPOSE_ALL) down traefik $(HELLO)
 
-trace-check: ## Request /fastapi/hello through Traefik; fails unless Tempo shows both services in one trace
+trace-check: ## One trace through Traefik and a service, checked in Tempo; another route: make trace-check path=/flask/hello
 	uv run python platform/trace_check.py $(path)

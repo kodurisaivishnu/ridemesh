@@ -8,6 +8,7 @@ make obs-up      # also start observability; Grafana on http://localhost:3000
 make otel-smoke  # send a test trace, metric and log line; fails if Grafana can't find them
 make hello-up    # build and start Traefik and the hello services (and observability)
 make trace-check # request through Traefik; fails unless Tempo shows one trace across both
+make trace-check path=/django/hello  # same, for another route
 make hello-down  # stop Traefik and the hello services
 make ps          # status and health
 make psql db=trips
@@ -29,6 +30,8 @@ make nuke        # stop everything and delete all data
 | Traefik (gateway) | `traefik:v3.7.13` | `http://localhost:8080` | `traefik:8080` |
 | Traefik dashboard | same container | `http://localhost:8081` | |
 | hello-fastapi | built from `services/hello-fastapi` | through Traefik only: `localhost:8080/fastapi/…` | `hello-fastapi:8000` |
+| hello-flask | built from `services/hello-flask` | through Traefik only: `localhost:8080/flask/…` | `hello-flask:8000` |
+| hello-django | built from `services/hello-django` | through Traefik only: `localhost:8080/django/…` | `hello-django:8000` (but see `ALLOWED_HOSTS` in its README) |
 
 ## Design decisions and why
 
@@ -151,6 +154,14 @@ curl localhost:8080/fastapi/hello
      -> service hello-fastapi      http://hello-fastapi:8000
 ```
 
+The three hello services have one router each, all in [traefik/dynamic/hello.yml](traefik/dynamic/hello.yml):
+
+| Public path | Router rule | Middleware | Reaches |
+| --- | --- | --- | --- |
+| `/fastapi/…` | ``PathPrefix(`/fastapi/`)`` | `strip-fastapi` | `http://hello-fastapi:8000/…` (uvicorn) |
+| `/flask/…` | ``PathPrefix(`/flask/`)`` | `strip-flask` | `http://hello-flask:8000/…` (gunicorn) |
+| `/django/…` | ``PathPrefix(`/django/`)`` | `strip-django` | `http://hello-django:8000/…` (gunicorn) |
+
 ### Two kinds of configuration
 
 | File | Holds | When it changes |
@@ -196,3 +207,13 @@ Traefik also continues a trace that arrives with a `traceparent`. `make trace-ch
 | `make hello-up` to healthy | 6.3 s |
 
 Latency was measured from a throwaway container on the Compose network, so both paths have the same client.
+
+### Numbers (day 4)
+
+| What | Value |
+| --- | --- |
+| Images: hello-flask / hello-django | 138 MB / 165 MB |
+| Process memory, main + worker: hello-flask / hello-django | 15 + 26 MiB / 13 + 30 MiB |
+| Latency p50, direct / through Traefik, round 2: Flask / Django | 3.7 / 7.8 ms / 6.1 / 7.0 ms |
+
+The laptop had 9 GiB in swap, so these latencies are noisy (round 1 was up to 2× slower). The direct calls to Django send `Host: localhost`; with its Compose name as host Django answers 400.

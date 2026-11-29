@@ -14,6 +14,7 @@ Facts that shape the choice:
 - **Memory** is the hard limit (ADR-0001: 7.4 GiB RAM, the laptop already swapping).
 - **The plan** says: "API gateway: Traefik (simple) or Kong (closer to industry); JWT validation at the edge, rate limits, routing." Phase 5 runs on k3s, which ships Traefik as its built-in ingress.
 - Measured on Day 3 with `hello-fastapi`: image 146 MB; idle process memory Traefik 24 MiB, hello-fastapi 47 MiB; Traefik adds ~1 ms at p50 and ~2 ms at p95 per request.
+- Measured on Day 4: images hello-flask 138 MB, hello-django 165 MB; process memory (main + worker) ~41 MiB and ~43 MiB.
 
 ## Decision
 
@@ -29,12 +30,12 @@ Facts that shape the choice:
 - Instrumentation packages are dependencies in the service's `pyproject.toml`, never installed by `opentelemetry-bootstrap` at build time, so `uv.lock` pins them.
 - Logs: `opentelemetry-instrumentation-logging` sends Python log records to Loki. `OTEL_PYTHON_LOG_CORRELATION=true` also prints them to stderr with the trace id. The SDK's own switch (`OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED`) is deprecated in SDK 1.45.
 - `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`: the distro defaults to gRPC, but only the HTTP exporter is installed (ADR-0002).
-- The health endpoint is excluded from traces (`OTEL_PYTHON_<FRAMEWORK>_EXCLUDED_URLS=healthz`).
+- The health endpoint is excluded from traces with the generic `OTEL_PYTHON_EXCLUDED_URLS=healthz`, which every framework's instrumentation falls back to. The variables all services share are one `x-otel-env` block in `compose.yaml`; each service adds only `OTEL_SERVICE_NAME`.
 
 **How it runs**
 
 - In a container from Compose, behind a profile (`hello` for now), started by `make hello-up`. Multi-stage Dockerfile: uv installs exactly the locked packages of one service (`uv sync --frozen --no-dev --package <name> --no-editable`) into a venv, and the runtime stage gets only that venv on the same `python:3.13.16-slim-trixie` base. It runs as a non-root user. The build context is the repo root, and `.dockerignore` is an allowlist.
-- One server process per container: no `--workers`, no `--reload` (zero-code instrumentation does not support child processes). Scale with more containers, not more workers.
+- One server **worker** per container. FastAPI: plain `uvicorn`, one process, no `--workers`, no `--reload`. Django and Flask (WSGI): `gunicorn --workers 1`, which is two processes, a main process that forks one worker. Zero-code tracing survives that fork: the SDK starts in the main process, and its `os.register_at_fork` handlers restart the export threads in the worker, whose spans reach Tempo (checked on Day 4). Scale with more containers, not more workers. *(Changed on Day 4; it said "one server process, zero-code does not support child processes".)*
 - Services publish **no ports**. They are reachable only on the Compose network, through the gateway.
 - While coding: `uv run uvicorn ... --reload` on the laptop, without tracing.
 
@@ -69,7 +70,8 @@ Facts that shape the choice:
 - **JWT validation is not in open-source Traefik** (the JWT middleware is Traefik Hub only). JWT at the edge will need `ForwardAuth` to Identity or a plugin. Decide in Phase 1.
 - **Traefik trusts any incoming `traceparent`.** A client can choose its own trace id and force sampling. That is useful for `trace-check`, but a public edge should start a new trace, or at least ignore the client's sampled flag. Revisit before Phase 5.
 - Zero-code keeps two ASGI `http send` spans per FastAPI request; hiding them needs code.
-- One process per container limits concurrency to one event loop (FastAPI). Django and Flask normally run under gunicorn, which forks worker processes, and forking is what zero-code instrumentation handles badly. Day 4 checks this first.
+- One worker per container limits concurrency to one event loop (FastAPI) or **one request at a time** (Django, Flask: a sync gunicorn worker). Fine for hello services; Phase 1 measures whether Identity and Trips need gthread workers or more containers.
+- Django rejects any `Host` header not in `ALLOWED_HOSTS` with 400. Through Traefik the host is the client's (`localhost`); a service calling another directly by its Compose name (`hello-django:8000`) is rejected until that name is listed. Phase 1 service-to-service calls must account for it.
 - Traefik adds ~1 ms at p50 and ~2 ms at p95 per request on this laptop. Fine for this project. Measure again under load.
 - The `lgtm` container was at 972 MiB of its 1 GiB limit (507 MiB process memory) after Day 3's traces. Watch it as Days 4–5 add services.
 

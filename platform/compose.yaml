@@ -2,6 +2,31 @@
 # the native Docker Engine. Every port is bound to 127.0.0.1: nothing is reachable from the network.
 name: ridemesh
 
+# Settings shared by every Python service. Compose ignores top-level keys starting with `x-`;
+# they only hold YAML anchors (&name), which a service merges in with `<<: *name`.
+x-otel-env: &otel-env
+  # Zero-code telemetry: these variables configure `opentelemetry-instrument` (ADR-0004).
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+  # The distro defaults to gRPC; only the HTTP exporter is installed (ADR-0002: no grpcio).
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  # Root logger at INFO, each line printed with its trace id; a copy goes to Loki.
+  OTEL_PYTHON_LOG_CORRELATION: "true"
+  # The healthcheck runs every 10 s; keep it out of Tempo. Generic name: the FastAPI, Flask
+  # and Django instrumentations all fall back to it when their own variable is not set.
+  OTEL_PYTHON_EXCLUDED_URLS: healthz
+
+x-hello-healthcheck: &hello-healthcheck
+  # The images have no curl; Python is already there.
+  test:
+    - CMD
+    - python
+    - -c
+    - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)
+  interval: 10s
+  timeout: 3s
+  retries: 5
+  start_period: 10s
+
 services:
   postgres:
     image: postgres:18.6-alpine
@@ -137,37 +162,44 @@ services:
       retries: 5
       start_period: 10s
 
-  # Phase 0 hello service (profile "hello"). Throwaway; Phase 1 services start from what it teaches.
+  # Phase 0 hello services (profile "hello"), one per framework. Throwaway; Phase 1 services
+  # start from what they teach. No ports: reachable only on the Compose network, through Traefik.
   hello-fastapi:
     build:
       context: ..
       dockerfile: services/hello-fastapi/Dockerfile
     image: ridemesh/hello-fastapi:dev
     profiles: [hello]
-    # Zero-code telemetry: these variables configure `opentelemetry-instrument` (see the Dockerfile).
     environment:
+      <<: *otel-env
       OTEL_SERVICE_NAME: hello-fastapi
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
-      # The distro defaults to gRPC; only the HTTP exporter is installed (ADR-0002: no grpcio).
-      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-      # Root logger at INFO, each line printed with its trace id; a copy goes to Loki.
-      OTEL_PYTHON_LOG_CORRELATION: "true"
-      # The healthcheck runs every 10 s; keep it out of Tempo.
-      OTEL_PYTHON_FASTAPI_EXCLUDED_URLS: healthz
-    # No ports: reachable only on the Compose network, through Traefik.
     # ~47 MiB process memory idle (day 3).
     mem_limit: 128m
-    healthcheck:
-      # The image has no curl; Python is already there.
-      test:
-        - CMD
-        - python
-        - -c
-        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)
-      interval: 10s
-      timeout: 3s
-      retries: 5
-      start_period: 10s
+    healthcheck: *hello-healthcheck
+
+  hello-flask:
+    build:
+      context: ..
+      dockerfile: services/hello-flask/Dockerfile
+    image: ridemesh/hello-flask:dev
+    profiles: [hello]
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: hello-flask
+    mem_limit: 128m
+    healthcheck: *hello-healthcheck
+
+  hello-django:
+    build:
+      context: ..
+      dockerfile: services/hello-django/Dockerfile
+    image: ridemesh/hello-django:dev
+    profiles: [hello]
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: hello-django
+    mem_limit: 128m
+    healthcheck: *hello-healthcheck
 
 volumes:
   pgdata:

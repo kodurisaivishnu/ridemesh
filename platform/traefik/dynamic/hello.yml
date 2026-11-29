@@ -1,5 +1,6 @@
 # Routes to the Phase 0 hello services. Traefik reloads this file on save.
 # Flow: router (matches the request) -> middlewares (change it) -> service (where it goes).
+# Each service gets the same three pieces; only the name changes.
 
 http:
   routers:
@@ -10,12 +11,28 @@ http:
       rule: PathPrefix(`/fastapi/`)
       middlewares: [strip-fastapi]
       service: hello-fastapi
+    hello-flask:
+      entryPoints: [web]
+      rule: PathPrefix(`/flask/`)
+      middlewares: [strip-flask]
+      service: hello-flask
+    hello-django:
+      entryPoints: [web]
+      rule: PathPrefix(`/django/`)
+      middlewares: [strip-django]
+      service: hello-django
 
   middlewares:
-    # The service doesn't know about /fastapi: /fastapi/hello reaches it as /hello.
+    # The services don't know their public prefix: /fastapi/hello reaches hello-fastapi as /hello.
     strip-fastapi:
       stripPrefix:
         prefixes: [/fastapi]
+    strip-flask:
+      stripPrefix:
+        prefixes: [/flask]
+    strip-django:
+      stripPrefix:
+        prefixes: [/django]
 
   services:
     hello-fastapi:
@@ -23,3 +40,11 @@ http:
         servers:
           # The Compose service name; it resolves only on the Compose network.
           - url: http://hello-fastapi:8000
+    hello-flask:
+      loadBalancer:
+        servers:
+          - url: http://hello-flask:8000
+    hello-django:
+      loadBalancer:
+        servers:
+          - url: http://hello-django:8000
