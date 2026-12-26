@@ -1,0 +1,143 @@
+[
+  {
+    "event_id": "10000000-0000-4000-8000-000000000001",
+    "schema_version": 1,
+    "occurred_at": "2026-12-24T09:01:00Z",
+    "event_type": "trip.requested",
+    "data": {
+      "trip_id": "00000000-0000-4000-8000-000000000001",
+      "rider_id": "00000000-0000-4000-8000-000000000003",
+      "pickup": {
+        "lat": 17.385,
+        "lon": 78.487
+      },
+      "destination": {
+        "lat": 17.42,
+        "lon": 78.45
+      },
+      "fare_minor": 22000,
+      "currency": "INR"
+    }
+  },
+  {
+    "event_id": "10000000-0000-4000-8000-000000000002",
+    "schema_version": 1,
+    "occurred_at": "2026-12-24T09:02:00Z",
+    "event_type": "trip.matched",
+    "data": {
+      "trip_id": "00000000-0000-4000-8000-000000000001",
+      "driver_id": "00000000-0000-4000-8000-000000000002"
+    }
+  },
+  {
+    "event_id": "10000000-0000-4000-8000-000000000003",
+    "schema_version": 1,
+    "occurred_at": "2026-12-24T09:03:00Z",
+    "event_type": "trip.driver_arriving",
+    "data": {
+      "trip_id": "00000000-0000-4000-8000-000000000001",
+      "driver_id": "00000000-0000-4000-8000-000000000002"
+    }
+  },
+  {
+    "event_id": "10000000-0000-4000-8000-000000000004",
+    "schema_version": 1,
+    "occurred_at": "2026-12-24T09:04:00Z",
+    "event_type": "trip.started",
+    "data": {
+      "trip_id": "00000000-0000-4000-8000-000000000001",
+      "driver_id": "00000000-0000-4000-8000-000000000002"
+    }
+  },
+  {
+    "event_id": "10000000-0000-4000-8000-000000000005",
+    "schema_version": 1,
+    "occurred_at": "2026-12-24T09:05:00Z",
+    "event_type": "trip.completed",
+    "data": {
+      "trip_id": "00000000-0000-4000-8000-000000000001",
+      "rider_id": "00000000-0000-4000-8000-000000000003",
+      "driver_id": "00000000-0000-4000-8000-000000000002",
+      "fare_minor": 22000,
+      "currency": "INR"
+    }
+  },
+  {
+    "event_id": "10000000-0000-4000-8000-000000000006",
+    "schema_version": 1,
+    "occurred_at": "2026-12-24T09:06:00Z",
+    "event_type": "trip.cancelled",
+    "data": {
+      "trip_id": "00000000-0000-4000-8000-000000000001",
+      "cancelled_by": "rider"
+    }
+  },
+  {
+    "event_id": "10000000-0000-4000-8000-000000000007",
+    "schema_version": 1,
+    "occurred_at": "2026-12-24T09:07:00Z",
+    "event_type": "driver.location",
+    "data": {
+      "driver_id": "00000000-0000-4000-8000-000000000002",
+      "position": {
+        "lat": 17.385,
+        "lon": 78.487
+      }
+    }
+  },
+  {
+    "event_id": "10000000-0000-4000-8000-000000000008",
+    "schema_version": 1,
+    "occurred_at": "2026-12-24T09:08:00Z",
+    "event_type": "driver.availability",
+    "data": {
+      "driver_id": "00000000-0000-4000-8000-000000000002",
+      "available": true
+    }
+  },
+  {
+    "event_id": "10000000-0000-4000-8000-000000000009",
+    "schema_version": 1,
+    "occurred_at": "2026-12-24T09:09:00Z",
+    "event_type": "payment.captured",
+    "data": {
+      "trip_id": "00000000-0000-4000-8000-000000000001",
+      "payment_id": "00000000-0000-4000-8000-000000000004",
+      "amount_minor": 22000,
+      "currency": "INR"
+    }
+  },
+  {
+    "event_id": "10000000-0000-4000-8000-000000000010",
+    "schema_version": 1,
+    "occurred_at": "2026-12-24T09:10:00Z",
+    "event_type": "payment.failed",
+    "data": {
+      "trip_id": "00000000-0000-4000-8000-000000000001",
+      "payment_id": "00000000-0000-4000-8000-000000000004",
+      "error_code": "declined"
+    }
+  },
+  {
+    "event_id": "10000000-0000-4000-8000-000000000011",
+    "schema_version": 1,
+    "occurred_at": "2026-12-24T09:02:00Z",
+    "event_type": "trip.requeued",
+    "data": {
+      "trip_id": "00000000-0000-4000-8000-000000000001",
+      "driver_id": "00000000-0000-4000-8000-000000000002"
+    }
+  },
+  {
+    "event_id": "10000000-0000-4000-8000-000000000012",
+    "schema_version": 1,
+    "occurred_at": "2026-12-24T09:12:00Z",
+    "event_type": "payment.refunded",
+    "data": {
+      "trip_id": "00000000-0000-4000-8000-000000000001",
+      "payment_id": "00000000-0000-4000-8000-000000000004",
+      "amount_minor": 22000,
+      "currency": "INR"
+    }
+  }
+]

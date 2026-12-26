@@ -24,14 +24,14 @@ repos:
   - repo: local
     hooks:
       # Uses the project's .venv, so mypy sees each service's installed dependencies.
-      # One run per service, plus one for platform/: several services have tests/test_hello.py,
+      # One run per service, plus platform and contracts: several services have tests/test_hello.py,
       # and in a single run mypy rejects two modules with the same name. Runs whenever a Python
       # file changed, on every service (cached, so ~1 s each).
       - id: mypy
         name: mypy
         entry: >-
-          bash -c 'status=0; for dir in platform services/*/; do
-          uv run mypy "$dir" || status=1; done; exit $status'
+          bash -c 'status=0; for dir in "platform load" contracts services/*/; do
+          uv run mypy $dir || status=1; done; exit $status'
         language: system
         types: [python]
         pass_filenames: false

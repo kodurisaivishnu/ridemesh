@@ -1,0 +1,144 @@
+{
+  "title": "RideMesh · Redpanda",
+  "uid": "ridemesh-redpanda",
+  "schemaVersion": 39,
+  "refresh": "10s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Scrape success (1 = up)",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"redpanda\"}",
+          "legendFormat": "Scrape success (1 = up)"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Brokers",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "redpanda_cluster_brokers{job=\"redpanda\"}",
+          "legendFormat": "Brokers"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Partitions",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "redpanda_cluster_partitions{job=\"redpanda\"}",
+          "legendFormat": "Partitions"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Unavailable partitions",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "redpanda_cluster_unavailable_partitions{job=\"redpanda\"}",
+          "legendFormat": "Unavailable partitions"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Records produced / s",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(redpanda_kafka_records_produced_total{job=\"redpanda\",redpanda_namespace=\"kafka\"}[1m])) or (0 * (up{job=\"redpanda\"} == 1))",
+          "legendFormat": "Records produced / s"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Records fetched / s",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(redpanda_kafka_records_fetched_total{job=\"redpanda\",redpanda_namespace=\"kafka\"}[1m])) or (0 * (up{job=\"redpanda\"} == 1))",
+          "legendFormat": "Records fetched / s"
+        }
+      ]
+    }
+  ]
+}

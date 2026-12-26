@@ -1,0 +1,43 @@
+http:
+  routers:
+    web-static:
+      entryPoints: [web]
+      rule: Path(`/`) || PathPrefix(`/assets/`)
+      service: web-static
+    payments:
+      entryPoints: [web]
+      rule: Path(`/payments`) || PathPrefix(`/payments/`)
+      service: payments
+    realtime:
+      entryPoints: [web]
+      rule: Path(`/live`)
+      service: realtime
+    identity:
+      entryPoints: [web]
+      rule: PathPrefix(`/identity/`)
+      service: identity
+    trips:
+      entryPoints: [web]
+      rule: Path(`/trips`) || PathPrefix(`/trips/`)
+      service: trips
+  services:
+    web-static:
+      loadBalancer:
+        servers:
+          - url: http://rider-static:8000
+    payments:
+      loadBalancer:
+        servers:
+          - url: http://payments:8000
+    realtime:
+      loadBalancer:
+        servers:
+          - url: http://realtime:8000
+    identity:
+      loadBalancer:
+        servers:
+          - url: http://identity:8000
+    trips:
+      loadBalancer:
+        servers:
+          - url: http://trips:8000

@@ -127,6 +127,10 @@ services:
     volumes:
       # Grafana, Prometheus, Loki, Tempo and Pyroscope all keep their data under /data.
       - lgtm-data:/data
+      - ./monitoring/prometheus.yaml:/otel-lgtm/prometheus.yaml:ro
+      - ./monitoring/provider.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/ridemesh.yaml:ro
+      - ./monitoring/redpanda.json:/otel-lgtm/redpanda.json:ro
+      - ./monitoring/rides.json:/otel-lgtm/rides.json:ro
     # ~300 MiB idle with the plugins above disabled; the rest is room for stored data.
     mem_limit: 1g
     healthcheck:
@@ -204,6 +208,126 @@ services:
       NEXT_URL: http://hello-flask:8000/chain
     mem_limit: 128m
     healthcheck: *hello-healthcheck
+
+  rider-static:
+    profiles: [rides]
+    build:
+      context: ../apps/rider-web/dist
+      dockerfile: ../../../deploy/Dockerfile.web
+    image: ridemesh/web:local
+    read_only: true
+    mem_limit: 96m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/',timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+
+  identity:
+    profiles: [rides]
+    image: ridemesh/identity:dev
+    build:
+      context: ..
+      dockerfile: services/Dockerfile.django
+      args:
+        SERVICE: identity
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: identity
+      DB_PASSWORD: ${SERVICE_DB_PASSWORD}
+      DJANGO_SECRET: ${IDENTITY_SECRET:-}
+      JWT_PRIVATE: ${JWT_PRIVATE:-}
+      JWT_PUBLIC: ${JWT_PUBLIC:-}
+    mem_limit: 256m
+    healthcheck: *hello-healthcheck
+
+  trips:
+    profiles: [rides]
+    image: ridemesh/trips:dev
+    build:
+      context: ..
+      dockerfile: services/Dockerfile.django
+      args:
+        SERVICE: trips
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: trips
+      DB_PASSWORD: ${SERVICE_DB_PASSWORD}
+      DJANGO_SECRET: ${TRIPS_SECRET:-}
+      JWT_PUBLIC: ${JWT_PUBLIC:-}
+    mem_limit: 256m
+    healthcheck: *hello-healthcheck
+
+  trip-relay:
+    profiles: [rides]
+    image: ridemesh/trips:dev
+    command: ["django-admin", "relay"]
+    restart: on-failure
+    environment:
+      DB_PASSWORD: ${SERVICE_DB_PASSWORD}
+      DJANGO_SECRET: ${TRIPS_SECRET:-}
+      JWT_PUBLIC: ${JWT_PUBLIC:-}
+      KAFKA_BROKERS: redpanda:9092
+    mem_limit: 192m
+  dispatch:
+    profiles: [rides]
+    image: ridemesh/trips:dev
+    command: ["django-admin", "dispatch"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time; assert time.time()-os.stat('/tmp/dispatch-ready').st_mtime < 15"]
+      interval: 3s
+      timeout: 2s
+      retries: 5
+      start_period: 60s
+    restart: on-failure
+    environment:
+      DB_PASSWORD: ${SERVICE_DB_PASSWORD}
+      DJANGO_SECRET: ${TRIPS_SECRET:-}
+      JWT_PUBLIC: ${JWT_PUBLIC:-}
+      KAFKA_BROKERS: redpanda:9092
+    mem_limit: 192m
+
+  realtime:
+    profiles: [rides]
+    image: ridemesh/trips:dev
+    command: ["python", "-m", "trips.realtime"]
+    restart: on-failure
+    environment:
+      JWT_PUBLIC: ${JWT_PUBLIC:-}
+    mem_limit: 128m
+
+  payments:
+    profiles: [rides]
+    image: ridemesh/payments:dev
+    build:
+      context: ..
+      dockerfile: services/payments/Dockerfile
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: payments
+      DB_PASSWORD: ${SERVICE_DB_PASSWORD}
+      JWT_PUBLIC: ${JWT_PUBLIC:-}
+    mem_limit: 192m
+    healthcheck: *hello-healthcheck
+
+  payment-worker:
+    profiles: [rides]
+    image: ridemesh/payments:dev
+    command: ["python", "-m", "payments.worker"]
+    environment:
+      DB_PASSWORD: ${SERVICE_DB_PASSWORD}
+      KAFKA_BROKERS: redpanda:9092
+      MOCK_FAILURE_PERCENT: ${MOCK_FAILURE_PERCENT:-0}
+      MOCK_TIMEOUT_PERCENT: ${MOCK_TIMEOUT_PERCENT:-0}
+      MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-0}
+    restart: on-failure
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time; assert time.time()-os.stat('/tmp/payments-ready').st_mtime < 15"]
+      interval: 3s
+      timeout: 2s
+      retries: 6
+      start_period: 60s
 
 volumes:
   pgdata:

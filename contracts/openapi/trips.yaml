@@ -1,0 +1,526 @@
+openapi: 3.0.3
+info: {title: RideMesh Trips, version: 1.4.0}
+servers:
+  - url: http://localhost:8080
+security:
+  - bearer: []
+paths:
+  /trips/{trip_id}/share:
+    post:
+      summary: Issue a 30-minute link for the rider's active trip and invalidate any previous link
+      parameters:
+        - {name: trip_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Use the token in the shared viewer URL fragment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expires_in]
+                properties:
+                  token: {type: string}
+                  expires_in: {type: integer, example: 1800}
+        '401': {description: Missing or invalid token}
+        '404': {description: Ride unavailable}
+        '409': {description: No active match}
+  /trips/{trip_id}/revoke:
+    post:
+      summary: Rider disables all links for this ride
+      parameters:
+        - {name: trip_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '204': {description: Sharing stopped}
+        '401': {description: Missing or invalid token}
+        '404': {description: Ride unavailable}
+  /trips/shared:
+    post:
+      summary: View a live trip using its share token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {type: string, maxLength: 512}
+      responses:
+        '200':
+          description: Current location and route only
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pickup, destination, status, driver, timestamp, road]
+                properties:
+                  pickup: {$ref: '#/components/schemas/Point'}
+                  destination: {$ref: '#/components/schemas/Point'}
+                  status: {type: string, enum: [MATCHED, DRIVER_ARRIVING, IN_PROGRESS]}
+                  driver:
+                    oneOf:
+                      - {$ref: '#/components/schemas/Point'}
+                      - {type: object, nullable: true, enum: [null]}
+                  timestamp: {type: integer, format: int64, nullable: true}
+                  road: {$ref: '#/components/schemas/Road'}
+        '404': {description: Link unavailable or expired}
+  /trips/places:
+    get:
+      summary: Return the current rider's saved landmarks
+      responses:
+        '200': {$ref: '#/components/responses/Places'}
+        '401': {description: Invalid token}
+    post:
+      summary: Save a landmark or clear the slot with null
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot, landmark]
+              properties:
+                slot: {type: string, enum: [Home, Work]}
+                landmark:
+                  type: string
+                  nullable: true
+                  enum: [Charminar, Hussain Sagar, HITEC City, Gachibowli, Secunderabad Station, null]
+      responses:
+        '200': {$ref: '#/components/responses/Places'}
+        '400': {description: Unknown slot or landmark}
+        '401': {description: Invalid token}
+  /trips/export:
+    get:
+      summary: Download the authenticated rider's entire trip history in UTC
+      responses:
+        '200':
+          description: CSV including cancelled rides, coordinates and fares in paise
+          content:
+            text/csv:
+              schema: {type: string, format: binary}
+        '401': {description: Invalid token}
+  /trips/performance:
+    get:
+      summary: Lifetime completed rides for the approved driver, including refunded rides
+      responses:
+        '200':
+          description: Gross fares after discounts and before refunds and platform fees
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [completed, scheduled, refunded, gross_minor, average_minor]
+                properties:
+                  completed: {type: integer}
+                  scheduled: {type: integer}
+                  refunded: {type: integer}
+                  gross_minor: {type: integer}
+                  average_minor: {type: number, nullable: true}
+        '401': {description: Invalid token}
+        '403': {description: Driver approval required}
+        '503': {description: Identity unavailable}
+  /trips/{trip_id}/support:
+    post:
+      summary: Submit one private support record for a completed ride as its rider
+      parameters:
+        - {name: trip_id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CaseInput'}
+      responses:
+        '201': {$ref: '#/components/responses/Feedback'}
+        '200': {$ref: '#/components/responses/Feedback'}
+        '400': {description: Invalid input}
+        '401': {description: Invalid access token}
+        '404': {description: Ride unavailable to this rider}
+        '409': {description: Ride incomplete or different submission already exists}
+  /trips/{trip_id}/review:
+    post:
+      summary: Submit one private review record for a completed ride as its rider
+      parameters:
+        - {name: trip_id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReviewInput'}
+      responses:
+        '201': {$ref: '#/components/responses/Feedback'}
+        '200': {$ref: '#/components/responses/Feedback'}
+        '400': {description: Invalid input}
+        '401': {description: Invalid access token}
+        '404': {description: Ride unavailable to this rider}
+        '409': {description: Ride incomplete or different submission already exists}
+  /trips/quote:
+    post:
+      operationId: quoteFare
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Booking'}
+      responses:
+        '200':
+          description: Signed price valid for this rider and route for 60 seconds
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [quote, meters, fare_minor, discount_minor, currency, multiplier, expires_in]
+                properties:
+                  quote: {type: string}
+                  discount_minor: {type: integer, minimum: 0, maximum: 5000}
+                  meters: {type: integer, minimum: 0}
+                  line: {$ref: '#/components/schemas/Line'}
+                  seconds: {type: integer, nullable: true}
+                  fare_minor: {type: integer, minimum: 0}
+                  currency: {type: string, example: INR}
+                  multiplier: {type: number, minimum: 1, maximum: 1.5}
+                  expires_in: {type: integer, example: 60}
+        '400': {description: Invalid route}
+        '401': {description: Invalid token}
+  /trips:
+    get:
+      operationId: recentTrips
+      responses:
+        '200':
+          description: Up to 50 trips for this rider, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Trip'}
+        '401': {description: Missing or invalid token}
+    post:
+      operationId: requestTrip
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          description: Reuse the same key when retrying the same request as the same rider
+          required: true
+          schema: {type: string, pattern: '^[a-zA-Z0-9._-]{1,128}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/Booking'}
+                - type: object
+                  properties:
+                    quote:
+                      type: string
+                      description: Use the quoted price. Omitting this field requests current pricing.
+      responses:
+        '202':
+          description: Request saved or replayed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Trip'}
+        '400': {description: Invalid route or key}
+        '401': {description: Missing or invalid token}
+        '409': {description: Key already used for another route or invalid or expired quote}
+  /trips/{trip_id}/cancel:
+    post:
+      operationId: cancelTrip
+      parameters:
+        - in: path
+          name: trip_id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Cancelled trip, including a replay of the same cancellation
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Trip'}
+        '401': {description: Missing or invalid access token}
+        '404': {description: Trip absent or owned by another rider}
+        '409': {description: Trip state prevents cancellation}
+  /trips/availability:
+    get:
+      operationId: driverAssignment
+      responses:
+        '200':
+          description: Own location and current assignment, if present
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DriverState'}
+        '401': {description: Invalid access token}
+        '403': {description: Driver approval required}
+        '503': {description: Identity or Redis unavailable}
+    post:
+      operationId: updateDriver
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [online, timestamp]
+              properties:
+                online: {type: boolean, description: Going online accepts automatic matching}
+                timestamp: {type: integer, format: int64, description: Sample time in Unix milliseconds}
+                position:
+                  description: Required when online
+                  allOf:
+                    - {$ref: '#/components/schemas/Point'}
+      responses:
+        '200':
+          description: Position updated or removed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DriverState'}
+        '400': {description: Invalid sample}
+        '401': {description: Invalid access token}
+        '403': {description: Driver approval required}
+        '409': {description: Expired or out-of-order timestamp}
+        '503': {description: Identity or Redis unavailable}
+  /trips/nearby:
+    post:
+      operationId: nearbyDrivers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/Point'}
+                - type: object
+                  properties:
+                    category: {type: string, enum: [STANDARD, XL], default: STANDARD}
+      responses:
+        '200':
+          description: Available drivers excluding the caller
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count, radius_m]
+                properties:
+                  count: {type: integer, minimum: 0}
+                  radius_m: {type: integer, example: 1500}
+        '400': {description: Invalid point}
+        '401': {description: Invalid access token}
+        '503': {description: Redis unavailable}
+
+  /trips/{trip_id}/arrive:
+    post:
+      operationId: headToPickup
+      parameters:
+        - in: path
+          name: trip_id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Assigned driver advanced to DRIVER_ARRIVING or retried this transition
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Trip'}
+        '401': {description: Invalid access token}
+        '403': {description: Driver approval required}
+        '404': {description: Assignment not found}
+        '409': {description: Invalid state transition}
+        '503': {description: Identity unavailable}
+
+  /trips/{trip_id}/start:
+    post:
+      operationId: startTrip
+      parameters:
+        - in: path
+          name: trip_id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Assigned driver advanced to IN_PROGRESS or retried this transition
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Trip'}
+        '401': {description: Invalid access token}
+        '403': {description: Driver approval required}
+        '404': {description: Assignment not found}
+        '409': {description: Invalid state transition}
+        '503': {description: Identity unavailable}
+
+  /trips/{trip_id}/complete:
+    post:
+      operationId: completeTrip
+      parameters:
+        - in: path
+          name: trip_id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Assigned driver advanced to COMPLETED or retried this transition
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Trip'}
+        '401': {description: Invalid access token}
+        '403': {description: Driver approval required}
+        '404': {description: Assignment not found}
+        '409': {description: Invalid state transition}
+        '503': {description: Identity unavailable}
+  /trips/{trip_id}/accept:
+    post:
+      operationId: acceptOffer
+      parameters:
+        - in: path
+          name: trip_id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Accepted assignment
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Trip'}
+        '401': {description: Invalid access token}
+        '403': {description: Driver approval required}
+        '409': {description: Offer expired or unavailable for this driver}
+        '503': {description: Identity or Redis unavailable}
+  /trips/{trip_id}/decline:
+    post:
+      operationId: declineOffer
+      parameters:
+        - in: path
+          name: trip_id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '204': {description: Driver excluded from future offers for this trip}
+        '401': {description: Invalid access token}
+        '403': {description: Driver approval required}
+        '409': {description: Offer expired or unavailable for this driver}
+        '503': {description: Identity or Redis unavailable}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+  responses:
+    Places:
+      description: Saved slots for this rider
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              Home: {type: string}
+              Work: {type: string}
+    Feedback:
+      description: Rider feedback after creation (201) or matching replay (200)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Feedback'}
+  schemas:
+    ReviewInput:
+      type: object
+      required: [stars]
+      properties:
+        stars: {type: integer, minimum: 1, maximum: 5}
+        comment: {type: string, maxLength: 500}
+    CaseInput:
+      type: object
+      required: [category, message]
+      properties:
+        category: {type: string, enum: [FARE, SERVICE, LOST]}
+        message: {type: string, minLength: 1, maxLength: 1000, pattern: '\S'}
+    Feedback:
+      type: object
+      description: Included in the rider history and feedback responses only
+      properties:
+        review:
+          oneOf:
+            - {$ref: '#/components/schemas/ReviewInput'}
+            - {type: object, nullable: true, enum: [null]}
+        support:
+          oneOf:
+            - allOf:
+                - {$ref: '#/components/schemas/CaseInput'}
+                - type: object
+                  required: [reply, resolved_at]
+                  properties:
+                    reply: {type: string, maxLength: 1000}
+                    resolved_at: {type: string, format: date-time, nullable: true}
+            - {type: object, nullable: true, enum: [null]}
+    Location:
+      type: object
+      nullable: true
+      required: [position, cell, timestamp]
+      properties:
+        position: {$ref: '#/components/schemas/Point'}
+        cell: {type: string}
+        timestamp: {type: integer, format: int64}
+    DriverState:
+      type: object
+      required: [location, assignment]
+      properties:
+        location: {$ref: '#/components/schemas/Location'}
+        assignment:
+          oneOf:
+            - {$ref: '#/components/schemas/Trip'}
+            - {type: object, nullable: true, enum: [null]}
+    Point:
+      type: object
+      required: [lat, lon]
+      properties:
+        lat: {type: number, minimum: -90, maximum: 90}
+        lon: {type: number, minimum: -180, maximum: 180}
+    Line:
+      type: array
+      description: Simplified longitude and latitude pairs, empty for straight-line fallback
+      items:
+        type: array
+        minItems: 2
+        maxItems: 2
+        items: {type: number}
+    Road:
+      type: object
+      required: [meters, seconds, line]
+      properties:
+        meters: {type: integer}
+        seconds: {type: integer, nullable: true}
+        line: {$ref: '#/components/schemas/Line'}
+        arrival_at: {type: string, format: date-time}
+    Booking:
+      allOf:
+        - {$ref: '#/components/schemas/Route'}
+        - type: object
+          properties:
+            category: {type: string, enum: [STANDARD, XL], default: STANDARD}
+            scheduled_at: {type: string, format: date-time, description: Future search start within 30 days}
+            promo: {type: string, enum: [RIDE20, '']}
+    Route:
+      type: object
+      description: Pickup and destination must differ
+      required: [pickup, destination]
+      properties:
+        pickup: {$ref: '#/components/schemas/Point'}
+        destination: {$ref: '#/components/schemas/Point'}
+    Trip:
+      allOf:
+        - {$ref: '#/components/schemas/Feedback'}
+        - {$ref: '#/components/schemas/Route'}
+        - type: object
+          required: [trip_id, fare_minor, currency, status, created_at]
+          properties:
+            trip_id: {type: string, format: uuid}
+            fare_minor: {type: integer, example: 22000}
+            currency: {type: string, example: INR}
+            scheduled_at: {type: string, format: date-time, nullable: true}
+            promo: {type: string, enum: [RIDE20, '']}
+            category: {type: string, enum: [STANDARD, XL]}
+            road:
+              oneOf:
+                - {$ref: '#/components/schemas/Road'}
+                - {type: object, nullable: true, enum: [null]}
+            payment_status: {type: string, nullable: true, enum: [PENDING, FAILED, CAPTURED, REFUNDED, null]}
+            status: {type: string, enum: [SCHEDULED, REQUESTED, OFFERED, MATCHED, DRIVER_ARRIVING, IN_PROGRESS, CANCELLED, COMPLETED]}
+            offer_until: {type: string, format: date-time, nullable: true}
+            search_until: {type: string, format: date-time, nullable: true}
+            tracking: {$ref: '#/components/schemas/Location'}
+            created_at: {type: string, format: date-time}

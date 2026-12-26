@@ -7,11 +7,11 @@ export DOCKER_CONTEXT := default
 COMPOSE := docker compose --env-file .env -f platform/compose.yaml
 # Also sees services behind a profile (observability, hello). Used by every target except `up`,
 # so `make up` starts only the core stack while `down`, `ps` and `stats` cover everything.
-COMPOSE_ALL := $(COMPOSE) --profile observability --profile hello
+COMPOSE_ALL := $(COMPOSE) --profile observability --profile hello --profile rides
 
 .DEFAULT_GOAL := help
 .PHONY: help up down ps logs psql redis-cli rpk stats nuke obs-up obs-down otel-smoke \
-	hello-up hello-down trace-check exit-check
+	hello-up hello-down trace-check exit-check broker-check
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -58,6 +58,9 @@ obs-up: .env ## Start Grafana and the OTel collector, Prometheus, Loki, Tempo; w
 obs-down: ## Stop the observability stack (data is kept)
 	$(COMPOSE_ALL) down lgtm
 
+broker-check: .env ## Check the Redpanda dashboard after make up and make obs-up
+	GRAFANA_URL=http://localhost:$$(grep -E "^GRAFANA_PORT=" .env | cut -d= -f2 | grep . || echo 3000) uv run python platform/broker_check.py
+
 otel-smoke: ## Send a test span, metric and log line to the observability stack
 	uv run python platform/otel_smoke.py
 
@@ -79,3 +82,104 @@ trace-check: ## One trace through Traefik and a service, checked in Tempo; anoth
 # The Phase 0 exit check: one request through all three frameworks, one trace, logs joined.
 exit-check: ## One request: Traefik -> Django -> Flask -> FastAPI; fails unless Tempo shows one chained trace
 	uv run python platform/trace_check.py --chain traefik,hello-django,hello-flask,hello-fastapi /django/chain
+
+.PHONY: rides-up rides-check rider
+rides-up: up ## Build, migrate and start Identity, Trips and Payments behind Traefik
+	uv run python platform/dev_keys.py
+	$(COMPOSE_ALL) build identity trips payments
+	$(COMPOSE_ALL) run --rm --no-deps -T -e DB_USER=identity_owner identity django-admin migrate --noinput
+	$(COMPOSE_ALL) run --rm --no-deps -T -e DB_USER=trips_owner trips django-admin migrate --noinput
+	$(COMPOSE_ALL) run --rm --no-deps -T -e DB_USER=payments_owner payments python -m payments.db
+	$(COMPOSE) exec -T redpanda rpk topic create payments.v1 -p 3 -r 1 --if-not-exists
+	$(COMPOSE) exec -T redpanda rpk topic create trips.v1 -p 3 -r 1 --if-not-exists
+	$(COMPOSE_ALL) up -d --wait traefik lgtm identity trips trip-relay dispatch realtime payments payment-worker
+
+rides-check: ## Exercise rider registration, authentication and concurrent booking
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) uv run python platform/rides_check.py
+
+rider: ## Run the rider UI at http://127.0.0.1:5173 after make rides-up
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) npm --prefix apps/rider-web run dev
+
+.PHONY: rides-burst
+rides-burst: ## Send 100 booking requests with the same key and check for duplicates
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) uv run python load/rider.py
+
+.PHONY: lifecycle-check rides-load identity-admin trips-admin
+lifecycle-check: ## Verify sessions, driver application, cancellation and Kafka delivery
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) uv run python platform/lifecycle_check.py
+
+rides-load: ## Create distinct synthetic bookings at 100/s for 30s by default
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) uv run python load/bookings.py $(args)
+
+identity-admin trips-admin: ## Create a local Django administrator interactively
+	$(COMPOSE_ALL) exec $(@:-admin=) django-admin createsuperuser
+
+.PHONY: dispatch-check demo-driver
+dispatch-check: ## Verify driver matching, tracking, redelivery and trip guards
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) uv run python platform/dispatch_check.py
+
+demo-driver: ## Create a new approved local demo driver and print credentials
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) uv run python platform/dispatch_check.py --demo-driver --category $(if $(CATEGORY),$(CATEGORY),STANDARD)
+
+.PHONY: broker-recovery
+broker-recovery: ## Temporarily stop local Redpanda and verify retry and duplicate handling
+	bash chaos/broker-recovery.sh
+
+.PHONY: fleet
+fleet: ## Simulate 1,000 moving drivers in a temporary Redis container
+	bash load/fleet.sh $(args)
+
+.PHONY: offers-check
+offers-check: ## Check signed quotes, sockets, declines, timeouts and pre-pickup replacement
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) uv run python platform/offers_check.py
+
+.PHONY: payments-load
+payments-load: ## Settle 10,000 trips in temporary tables with 10% first-attempt failures
+	DB_HOST=127.0.0.1 DB_PORT=$$(sed -n 's/^POSTGRES_PORT=//p' .env) DB_PASSWORD=$$(sed -n 's/^SERVICE_DB_PASSWORD=//p' .env) DB_USER=payments_owner uv run python load/settlement.py
+
+.PHONY: payments-check
+payments-check: ## Complete a mock trip and verify duplicate charges and concurrent refunds
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) uv run python platform/payments_check.py
+
+.PHONY: reconcile
+reconcile: ## Audit mock payments or recover one recorded operation with RECOVER=<payment UUID>
+	DB_HOST=127.0.0.1 DB_PORT=$$(sed -n 's/^POSTGRES_PORT=//p' .env) DB_PASSWORD=$$(sed -n 's/^SERVICE_DB_PASSWORD=//p' .env) uv run python -m payments.reconcile $(if $(RECOVER),--recover "$(RECOVER)")
+
+.PHONY: care-check reconcile-check
+care-check: ## Verify private reviews, case creation, validation and replay on a test ride
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) uv run python platform/care_check.py
+
+reconcile-check: ## Simulate interrupted payment posting using disposable tables
+	DB_HOST=127.0.0.1 DB_PORT=$$(sed -n 's/^POSTGRES_PORT=//p' .env) DB_PASSWORD=$$(sed -n 's/^SERVICE_DB_PASSWORD=//p' .env) DB_USER=payments_owner uv run python load/reconcile.py
+
+.PHONY: ride-health planning-check
+ride-health: ## Report overdue scheduled rides, stalled outbox events and stale offers
+	$(COMPOSE_ALL) exec -T trips django-admin ride_health
+
+planning-check: ## Verify scheduling, discounted dispatch, saved places, exports and driver totals
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) uv run python platform/planning_check.py
+
+.PHONY: schedule-recovery-check
+schedule-recovery-check: ## Verify missed and partial dispatch windows in a rolled-back transaction
+	$(COMPOSE_ALL) exec -T trips python - < platform/schedule_recovery.py
+
+.PHONY: deploy-local mobility-check quote-load
+deploy-local: ## Test, build and deploy the local web bundle and APIs through Traefik
+	uv run pytest -q
+	npm ci --prefix apps/rider-web --prefer-offline --no-audit --no-fund
+	npm --prefix apps/rider-web run build
+	$(MAKE) rides-up
+	$(COMPOSE_ALL) up -d --build --wait rider-static
+	$(MAKE) ride-health
+	@port=$$(sed -n 's/^TRAEFIK_PORT=//p' .env); url="http://127.0.0.1:$${port:-8080}/"; curl --retry 5 --retry-all-errors -fsS "$$url" | grep -q 'RideMesh' && echo "RideMesh running at $$url"
+
+mobility-check: ## Check category isolation, road quotes and temporary sharing
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) uv run python platform/mobility_check.py
+
+quote-load: ## Exercise 240 local road quotes in three concurrency tiers
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) uv run python platform/mobility_check.py --load
+
+.PHONY: admin-check
+admin-check: ## Exercise staff review and reporting inside transactions that roll back
+	$(COMPOSE_ALL) exec -T identity python - < platform/admin_check.py
+	$(COMPOSE_ALL) exec -T trips python - < platform/admin_check.py

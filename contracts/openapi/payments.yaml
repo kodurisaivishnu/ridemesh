@@ -1,0 +1,95 @@
+openapi: 3.0.3
+info:
+  title: RideMesh mock payments
+  version: 1.0.0
+  description: All amounts are integer INR paise. Only completed trips enter settlement.
+security:
+  - bearer: []
+paths:
+  /payments:
+    get:
+      summary: Latest 100 payments across both roles and lifetime driver totals
+      responses:
+        '200':
+          description: Personal history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rides, earnings, totals]
+                properties:
+                  rides: {$ref: '#/components/schemas/Receipts'}
+                  earnings: {$ref: '#/components/schemas/Receipts'}
+                  totals:
+                    type: object
+                    required: [earned, reversed, net]
+                    properties:
+                      earned: {type: integer}
+                      reversed: {type: integer}
+                      net: {type: integer}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /payments/{trip}:
+    parameters:
+      - $ref: '#/components/parameters/Trip'
+    get:
+      summary: Fetch a receipt as the rider or assigned driver
+      responses:
+        '200': {$ref: '#/components/responses/Receipt'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/Missing'}
+  /payments/{trip}/refund:
+    parameters:
+      - $ref: '#/components/parameters/Trip'
+    post:
+      summary: Rider requests a full refund or retrieves the existing reversal
+      responses:
+        '200': {$ref: '#/components/responses/Receipt'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {description: Fare has not been captured}
+  /payments/{trip}/retry:
+    parameters:
+      - $ref: '#/components/parameters/Trip'
+    post:
+      summary: Rider requeues a failed payment. Pending and captured payments stay unchanged.
+      responses:
+        '200': {$ref: '#/components/responses/Receipt'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {description: Refunded fare}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    Trip:
+      name: trip
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  responses:
+    Unauthorized: {description: Missing or invalid Identity token for Payments}
+    Missing: {description: Unknown receipt or access denied}
+    Receipt:
+      description: Current payment status with original fare split
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Receipt'}
+  schemas:
+    Receipts:
+      type: array
+      items: {$ref: '#/components/schemas/Receipt'}
+    Receipt:
+      type: object
+      required: [trip_id, payment_id, status, fare_minor, driver_minor, fee_minor, currency, attempts, error_code, captured_at, refunded_at]
+      properties:
+        trip_id: {type: string, format: uuid}
+        payment_id: {type: string, format: uuid}
+        status: {type: string, enum: [PENDING, FAILED, CAPTURED, REFUNDED]}
+        fare_minor: {type: integer, minimum: 1}
+        driver_minor: {type: integer, minimum: 0}
+        fee_minor: {type: integer, minimum: 0}
+        currency: {type: string, enum: [INR]}
+        attempts: {type: integer, minimum: 0}
+        error_code: {type: string, nullable: true}
+        captured_at: {type: string, nullable: true, description: HTTP date in GMT}
+        refunded_at: {type: string, nullable: true, description: HTTP date in GMT}

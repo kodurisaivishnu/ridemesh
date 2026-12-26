@@ -8,17 +8,24 @@ dependencies = []
 # Every service is listed here too, so `uv sync` installs them (editable) into the root .venv
 # and pytest and mypy can import them. Services' own images install only their own packages.
 dev = [
+    "payments",
+    "identity",
+    "trips",
+    "djangorestframework-stubs",
     "django-stubs>=6.1.2",  # Django ships no type hints; mypy strict needs these (no plugin)
     "hello-django",
     "hello-fastapi",
     "hello-flask",
     "httpx2>=2.13.1",  # FastAPI's TestClient (Starlette 1.8 deprecated httpx for it)
+    "jsonschema>=4.26.0",
     "mypy>=2.4.0",
     "opentelemetry-exporter-otlp-proto-http>=1.45.1",
     "opentelemetry-sdk>=1.45.1",
     "pre-commit>=4.6.2",
     "pytest>=9.1.1",
+    "rfc3339-validator>=0.1.4",
     "ruff>=0.17.0",
+    "types-jsonschema>=4.26.0.20261223",
 ]
 
 # Each service in services/<name>/ is its own package with its own pyproject.toml.
@@ -26,6 +33,9 @@ dev = [
 members = ["services/*"]
 
 [tool.uv.sources]
+payments = { workspace = true }
+identity = { workspace = true }
+trips = { workspace = true }
 hello-fastapi = { workspace = true }
 hello-flask = { workspace = true }
 hello-django = { workspace = true }
@@ -49,6 +59,8 @@ select = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"**/migrations/*.py" = ["RUF012", "E501"]  # Django-generated migrations
+"**/models.py" = ["RUF012"]  # Django Meta constraints and indexes
 "**/tests/**" = ["S101"]  # assert is how pytest works
 
 [tool.mypy]
@@ -60,4 +72,4 @@ warn_unreachable = true
 # importlib: several services have tests/test_hello.py; the default import mode rejects
 # two test files with the same name.
 addopts = "-ra --strict-markers --import-mode=importlib"
-testpaths = ["services"]
+testpaths = ["services", "contracts"]

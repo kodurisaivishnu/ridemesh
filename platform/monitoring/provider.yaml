@@ -1,0 +1,10 @@
+apiVersion: 1
+providers:
+  - name: RideMesh
+    type: file
+    options:
+      path: /otel-lgtm/redpanda.json
+  - name: Rider API
+    type: file
+    options:
+      path: /otel-lgtm/rides.json

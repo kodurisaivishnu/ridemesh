@@ -21,3 +21,12 @@ File names use a three-digit day number so they sort in order: `day-001-2026-10-
 | [003](day-003-2026-10-13.md) | 2026-10-13 (worked 10-15) | 0 Foundations | Traefik and the FastAPI hello service, one trace through both; ADR-0004 | Done; token revoke and push still open |
 | [004](day-004-2026-10-27.md) | 2026-10-27 (worked 11-28) | 0 Foundations | Flask and Django hello services behind Traefik, traced; gunicorn and zero-code tracing | Done; actual hours not recorded |
 | [005](day-005-2026-11-29.md) | 2026-11-29 | 0 Foundations | Phase 0 exit check: one request through Django → Flask → FastAPI, one trace | Done; Day 4 hours and workspace file still open |
+| [006](day-006-2026-12-24.md) | 2026-12-24 | 0 Foundations | Event catalog, outbox and H3 decisions, Redpanda monitoring | Done |
+| [007](day-007-2026-12-24.md) | 2026-12-24 | 0 → 1 | Identity, Trips, React rider demo and booking retry checks | First booking flow complete |
+| [008](day-008-2026-12-24.md) | 2026-12-24 | 1 | Session renewal, driver review, cancellation, relay, admin and sustained load test | Demo verified |
+| [009](day-009-2026-12-24.md) | 2026-12-24 | 2 | H3, availability, live map, dispatch, completion and Kafka recovery | Two-browser demo verified |
+| [010](day-010-2026-12-24.md) | 2026-12-24 | 2 | WebSockets, timed offers, reassignment, quotes and fleet simulation | Local demo and isolated fleet verified |
+| [011](day-011-2026-12-24.md) | 2026-12-24 | 3 | Mock payments, receipts, driver earnings and reversals | Browser, replay, concurrency and isolated settlement checks passed |
+| [012](day-012-2026-12-24.md) | 2026-12-24 | 4 | Reviews, notifications, support dashboard and payment reconciliation | Browser, access and recovery checks passed |
+| [013](day-013-2026-12-24.md) | 2026-12-24 | 5 | Scheduling, discounts, saved places, driver metrics, CSV and monitoring | Live planning and recovery checks passed |
+| [014](day-014-2026-12-24.md) | 2026-12-24 | 6 | Road routes, vehicle classes, safety, sharing, reviews, analytics and deployment | Local deployment and load tests verified |

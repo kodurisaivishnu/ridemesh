@@ -1,0 +1,400 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "point": {
+      "type": "object",
+      "required": [
+        "lat",
+        "lon"
+      ],
+      "properties": {
+        "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "lon": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        }
+      }
+    },
+    "minor": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "cancelled_by": {
+      "enum": [
+        "rider",
+        "driver",
+        "system"
+      ]
+    },
+    "available": {
+      "type": "boolean"
+    },
+    "error_code": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "type": "object",
+  "required": [
+    "event_id",
+    "schema_version",
+    "occurred_at",
+    "event_type",
+    "data"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "event_type": {
+      "type": "string"
+    },
+    "data": {
+      "type": "object"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "event_type": {
+          "const": "trip.requested"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "trip_id",
+            "rider_id",
+            "pickup",
+            "destination",
+            "fare_minor",
+            "currency"
+          ],
+          "properties": {
+            "trip_id": {
+              "$ref": "#/$defs/id"
+            },
+            "rider_id": {
+              "$ref": "#/$defs/id"
+            },
+            "category": {"enum": ["STANDARD", "XL"]},
+            "scheduled_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "promo": {
+              "enum": ["RIDE20", ""]
+            },
+            "pickup": {
+              "$ref": "#/$defs/point"
+            },
+            "destination": {
+              "$ref": "#/$defs/point"
+            },
+            "fare_minor": {
+              "$ref": "#/$defs/minor"
+            },
+            "currency": {
+              "$ref": "#/$defs/currency"
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "trip.matched"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "trip_id",
+            "driver_id"
+          ],
+          "properties": {
+            "trip_id": {
+              "$ref": "#/$defs/id"
+            },
+            "driver_id": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "trip.driver_arriving"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "trip_id",
+            "driver_id"
+          ],
+          "properties": {
+            "trip_id": {
+              "$ref": "#/$defs/id"
+            },
+            "driver_id": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "trip.started"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "trip_id",
+            "driver_id"
+          ],
+          "properties": {
+            "trip_id": {
+              "$ref": "#/$defs/id"
+            },
+            "driver_id": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "trip.completed"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "trip_id",
+            "rider_id",
+            "driver_id",
+            "fare_minor",
+            "currency"
+          ],
+          "properties": {
+            "trip_id": {
+              "$ref": "#/$defs/id"
+            },
+            "rider_id": {
+              "$ref": "#/$defs/id"
+            },
+            "driver_id": {
+              "$ref": "#/$defs/id"
+            },
+            "fare_minor": {
+              "$ref": "#/$defs/minor"
+            },
+            "currency": {
+              "$ref": "#/$defs/currency"
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "trip.cancelled"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "trip_id",
+            "cancelled_by"
+          ],
+          "properties": {
+            "trip_id": {
+              "$ref": "#/$defs/id"
+            },
+            "cancelled_by": {
+              "$ref": "#/$defs/cancelled_by"
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "driver.location"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "driver_id",
+            "position"
+          ],
+          "properties": {
+            "driver_id": {
+              "$ref": "#/$defs/id"
+            },
+            "position": {
+              "$ref": "#/$defs/point"
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "driver.availability"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "driver_id",
+            "available"
+          ],
+          "properties": {
+            "driver_id": {
+              "$ref": "#/$defs/id"
+            },
+            "available": {
+              "$ref": "#/$defs/available"
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "payment.captured"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "trip_id",
+            "payment_id",
+            "amount_minor",
+            "currency"
+          ],
+          "properties": {
+            "trip_id": {
+              "$ref": "#/$defs/id"
+            },
+            "payment_id": {
+              "$ref": "#/$defs/id"
+            },
+            "amount_minor": {
+              "$ref": "#/$defs/minor"
+            },
+            "currency": {
+              "$ref": "#/$defs/currency"
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "payment.failed"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "trip_id",
+            "payment_id",
+            "error_code"
+          ],
+          "properties": {
+            "trip_id": {
+              "$ref": "#/$defs/id"
+            },
+            "payment_id": {
+              "$ref": "#/$defs/id"
+            },
+            "error_code": {
+              "$ref": "#/$defs/error_code"
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "trip.requeued"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "trip_id",
+            "driver_id"
+          ],
+          "properties": {
+            "trip_id": {
+              "$ref": "#/$defs/id"
+            },
+            "driver_id": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "event_type": {
+          "const": "payment.refunded"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "trip_id",
+            "payment_id",
+            "amount_minor",
+            "currency"
+          ],
+          "properties": {
+            "trip_id": {
+              "$ref": "#/$defs/id"
+            },
+            "payment_id": {
+              "$ref": "#/$defs/id"
+            },
+            "amount_minor": {
+              "$ref": "#/$defs/minor"
+            },
+            "currency": {
+              "$ref": "#/$defs/currency"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

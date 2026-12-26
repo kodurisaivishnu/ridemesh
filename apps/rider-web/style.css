@@ -1,0 +1,404 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  background: #f4f6f1;
+  color: #132f31;
+  font: 16px system-ui;
+}
+header,
+main {
+  width: min(1060px, 92%);
+  margin: auto;
+}
+header,
+strong {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+header {
+  padding: 26px 0;
+  border-bottom: 1px solid #ccd7ce;
+  font-size: 14px;
+}
+strong {
+  font-size: 24px;
+  letter-spacing: -1px;
+  gap: 10px;
+}
+i {
+  font-style: normal;
+  background: #a3f7be;
+  border-radius: 12px;
+  padding: 2px 9px;
+}
+main {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6%;
+  align-items: center;
+  padding: 6vh 0;
+}
+section {
+  padding: 6%;
+}
+h1,
+h2 {
+  letter-spacing: -0.05em;
+  margin: 12px 0;
+  font-size: clamp(32px, 3.5vw, 44px);
+  line-height: 1.08;
+}
+h2 {
+  font-size: 30px;
+}
+small {
+  letter-spacing: 2px;
+  font-size: 11px;
+  text-transform: uppercase;
+  font-weight: 750;
+  color: #14744d;
+}
+p {
+  color: #506264;
+  line-height: 1.6;
+  margin: 12px 0 24px;
+}
+label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 18px;
+}
+input,
+select,
+.primary {
+  display: block;
+  width: 100%;
+  font: 16px system-ui;
+  border-radius: 12px;
+  background: white;
+  border: 1px solid #cbd6d0;
+  padding: 15px;
+  margin-top: 8px;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.primary {
+  background: #102a2e;
+  color: white;
+  font-weight: 650;
+  margin: 26px 0 16px;
+}
+.primary:hover {
+  background: #1c4944;
+}
+.link {
+  font: inherit;
+  font-weight: 600;
+  color: #146649;
+  background: transparent;
+  border: none;
+  padding: 5px 0;
+}
+.link:hover {
+  text-decoration: underline;
+}
+aside,
+article {
+  border-radius: 28px;
+  overflow: hidden;
+  position: relative;
+}
+aside {
+  background: #102a2e;
+  color: white;
+}
+aside svg {
+  display: block;
+  width: 100%;
+}
+aside div {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 16% 7% 7%;
+  background: linear-gradient(transparent, #102a2e 40%);
+}
+aside small {
+  color: #a3f7be;
+}
+article {
+  padding: 8%;
+  background: white;
+  max-height: 70vh;
+  overflow: auto;
+}
+.trip {
+  border-top: 1px solid #dee7e1;
+  padding: 20px 0;
+}
+.trip p {
+  font-size: 14px;
+  margin: 6px 0;
+}
+[role="alert"] {
+  color: #a12716;
+}
+@media (max-width: 740px) {
+  main {
+    display: block;
+    padding: 15px 0;
+  }
+  aside {
+    display: none;
+  }
+  header span {
+    font-size: 12px;
+  }
+  section {
+    padding: 7% 3%;
+  }
+  article {
+    margin-top: 15px;
+  }
+}
+details {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid #ccd7ce;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.cancel {
+  display: block;
+  margin-top: 8px;
+  font-size: 14px;
+  color: #932d26;
+}
+.map {
+  height: 270px;
+  border-radius: 16px;
+  background-color: #e4eee6;
+  background-image:
+    linear-gradient(#cfdfd688 1px, transparent 1px),
+    linear-gradient(90deg, #cfdfd688 1px, transparent 1px);
+  background-size: 32px 32px;
+  isolation: isolate;
+}
+.map-wrap {
+  margin: 12px 0 24px;
+}
+.map-wrap p,
+.map-wrap label,
+.shift p {
+  font-size: 13px;
+  margin: 9px 0;
+}
+.map-wrap input {
+  display: inline;
+  width: auto;
+  vertical-align: middle;
+  margin: 0;
+}
+.shift {
+  background: #e0efe6;
+  padding: 20px;
+  border-radius: 18px;
+  margin-bottom: 24px;
+}
+.shift label {
+  margin-top: 12px;
+}
+.shift button {
+  margin: 12px 0 0;
+}
+.shift div {
+  margin-top: 20px;
+}
+main {
+  align-items: start;
+}
+.countdown {
+  font-size: 20px;
+  color: #0c5845;
+  letter-spacing: 0;
+}
+.decisions {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+}
+.decisions .primary {
+  flex: 1;
+}
+.live,
+.reconnecting {
+  margin-left: auto;
+  margin-right: 20px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #146649;
+}
+.reconnecting {
+  color: #925216;
+}
+.earnings {
+  background: #e4f4eb;
+  border-radius: 17px;
+  padding: 18px;
+  margin: 0 0 22px;
+}
+.earnings h2 {
+  margin: 7px 0;
+}
+.earnings p {
+  font-size: 14px;
+  margin: 5px 0;
+}
+.receipt {
+  font-size: 14px;
+  margin-top: 14px;
+  padding-top: 12px;
+}
+.receipt summary {
+  color: #135841;
+  margin-bottom: 8px;
+}
+.receipt div {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 8px;
+  margin: 7px 0;
+}
+.receipt b {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  text-align: right;
+}
+.receipt .link {
+  display: block;
+  margin-top: 6px;
+}
+.care details {
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.care summary {
+  color: #116349;
+}
+.care textarea {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  min-height: 84px;
+  resize: vertical;
+  font: 16px system-ui;
+  color: inherit;
+  padding: 12px;
+  border: 1px solid #cbd6d0;
+  border-radius: 12px;
+}
+.care label {
+  display: block;
+  margin: 16px 0;
+}
+.care .primary {
+  margin: 12px 0;
+}
+.care [role="status"],
+.notice {
+  background: #def4e8;
+  border-radius: 12px;
+  padding: 14px;
+  color: #104d3c;
+}
+.notice {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px auto;
+  max-width: 1080px;
+  font-size: 14px;
+}
+.plan {
+  margin: 16px 0;
+  padding: 12px 14px;
+  border: 1px solid #c9dbd4;
+  border-radius: 12px;
+  font-size: 14px;
+  background: #f6faf7;
+}
+.plan summary {
+  color: #116349;
+}
+.plan label {
+  margin: 16px 0 10px;
+}
+.plan input {
+  min-width: 0;
+  max-width: 100%;
+}
+.shortcut {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+.shortcut b {
+  margin-right: auto;
+}
+.performance {
+  padding: 16px;
+  background: #edf6f2;
+  border-radius: 12px;
+  margin-bottom: 24px;
+}
+.performance p {
+  font-size: 14px;
+  margin: 8px 0;
+}
+.export {
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+.safety {
+  padding: 14px 16px;
+  border: 1px solid #b7d5c4;
+  border-radius: 14px;
+  background: #f3faf6;
+  margin: 14px 0;
+}
+.safety a {
+  color: #922f24;
+  font-weight: 650;
+}
+.safety details {
+  margin: 14px 0 4px;
+  padding-top: 12px;
+}
+.safety input {
+  margin: 10px 0;
+}
+.follow {
+  max-width: 620px;
+  margin: 6vh auto;
+  padding: 24px;
+}
+.follow a,
+.map-wrap a {
+  color: #126649;
+}

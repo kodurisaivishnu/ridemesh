@@ -1,0 +1,127 @@
+openapi: 3.0.3
+info: {title: RideMesh Identity, version: 2.0.0}
+servers:
+  - url: http://localhost:8080
+paths:
+  /identity/register:
+    post:
+      operationId: register
+      requestBody: {$ref: '#/components/requestBodies/Credentials'}
+      responses:
+        '201':
+          description: Rider created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, username]
+                properties:
+                  id: {type: string, format: uuid}
+                  username: {type: string}
+        '400': {description: Invalid username or password rejected by Django validators}
+        '409': {description: Username taken}
+  /identity/login:
+    post:
+      operationId: login
+      requestBody: {$ref: '#/components/requestBodies/Credentials'}
+      responses:
+        '200':
+          description: Access token valid for 900 seconds
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Session'}
+        '400': {description: Invalid body}
+        '401': {description: Invalid credentials}
+  /identity/refresh:
+    post:
+      operationId: refresh
+      requestBody: {$ref: '#/components/requestBodies/Refresh'}
+      responses:
+        '200':
+          description: Replaces the previous refresh credential without extending the seven-day session
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Session'}
+        '400': {description: Invalid body}
+        '401': {description: Unknown or expired refresh credential}
+  /identity/logout:
+    post:
+      operationId: logout
+      requestBody: {$ref: '#/components/requestBodies/Refresh'}
+      responses:
+        '204': {description: Refresh credential invalidated. Existing access tokens expire normally.}
+        '400': {description: Invalid body}
+  /identity/driver:
+    get:
+      operationId: driverStatus
+      security: [{bearer: []}]
+      responses:
+        '200':
+          description: Current application status
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DriverStatus'}
+        '401': {description: Missing or invalid access token}
+    post:
+      operationId: applyToDrive
+      security: [{bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vehicle, plate, licence_ref, registration_ref]
+              properties:
+                category: {type: string, enum: [STANDARD, XL], default: STANDARD}
+                licence_ref: {type: string, pattern: '^DEMO-DL-[A-Z0-9]{4,12}$'}
+                registration_ref: {type: string, pattern: '^DEMO-RC-[A-Z0-9]{4,12}$'}
+                vehicle: {type: string, minLength: 1, maxLength: 80}
+                plate: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9 -]{2,15}$'}
+      responses:
+        '201':
+          description: Application queued for review
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DriverStatus'}
+        '400': {description: Invalid vehicle details}
+        '401': {description: Missing or invalid access token}
+        '409': {description: This account already applied}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+  schemas:
+    DriverStatus:
+      type: object
+      required: [status]
+      properties:
+        category: {type: string, enum: [STANDARD, XL]}
+        documents_checked: {type: boolean}
+        status: {type: string, enum: [NOT_APPLIED, PENDING, APPROVED, REJECTED]}
+    Session:
+      type: object
+      required: [access, refresh, expires_in]
+      properties:
+        access: {type: string}
+        refresh: {type: string, description: Single-use refresh credential}
+        expires_in: {type: integer, example: 900}
+  requestBodies:
+    Refresh:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [refresh]
+            properties:
+              refresh: {type: string, minLength: 1, maxLength: 128}
+    Credentials:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [username, password]
+            properties:
+              username: {type: string, minLength: 1, maxLength: 150}
+              password: {type: string, format: password, maxLength: 256}

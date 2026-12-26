@@ -1,0 +1,469 @@
+# RideMesh rider and driver guide
+
+**Phase 6 · Days 7–14 · 24 December 2026**
+
+Create a local account, find an available driver and follow the trip on a live map. Use two browser windows for the walkthrough on page two.
+
+## Start the local demo
+
+Use Docker Compose, uv and Node.js. The tested Node version was 22.19. Run these commands from the repository root. The first start builds the service images and applies PostgreSQL migrations.
+
+```bash
+make rides-up
+npm ci --prefix apps/rider-web
+make rider
+```
+
+Open [RideMesh at 127.0.0.1:5173](http://127.0.0.1:5173/). Leave the terminal running. If the page is already open, you can use the running services.
+
+## Book and cancel a ride
+
+1. Choose **Create account** with a demo username and a password of at least eight characters. Returning users can choose **Sign in**.
+2. Select two different Hyderabad landmarks. Try Charminar to HITEC City. Review the price, driving distance and demand multiplier before booking.
+3. Choose **Request ride**. Check that the trip appears once under **Recent rides** with the status **REQUESTED**.
+4. Choose **Cancel ride** on the trip. Its status changes to **CANCELLED**. Sign out and sign back in to confirm the change persists.
+
+The history shows your latest 50 requests. The demo offers five Hyderabad landmarks. Completed rides use simulated payments. A rider may cancel until the driver starts the trip.
+
+## Apply to drive
+
+Expand **Drive with RideMesh**. Choose a class. Enter a model, plate, DEMO-DL-1234 and DEMO-RC-1234. Submit once and look for **PENDING**. A staff member can approve or reject the application. Select **Check status** to see the decision. Approval unlocks the driver controls. Use fictional details.
+
+## Stop or restart
+
+Stop the web server with Ctrl+C. Run `make down` to stop the entire local Compose stack, including the Phase 0 demos. Named volumes retain the data. To restart, run `make rides-up` and `make rider`. Repeat npm installation when the lockfile changes.
+
+---
+
+# Complete your first matched ride
+
+**Use separate accounts.** Keep the rider signed in. In another terminal run `make demo-driver`. This creates a new, approved synthetic driver and prints a random password. Keep the credentials private. The account persists locally. You can also use an account approved through Identity admin.
+
+1. **Driver window** — Open [RideMesh](http://127.0.0.1:5173/) in a private window. Choose **Sign in**. Set **Share position** to Charminar and select **Go online**. This makes you eligible for offers.
+2. **Rider window** — Select Charminar as pickup and HITEC City as destination. Wait for an available driver count, then choose **Request ride**.
+3. **Driver window** — Choose **Accept ride** within 15 seconds. Select **Head to pickup**, then **Start trip**. Change the simulated landmark to move the blue marker. Watch the rider’s map update.
+4. Choose **Complete trip** and then **Go offline**. The rider sees the completed trip in history.
+
+![Rider view during a trip with browser-emulated GPS](images/live-trip.png)
+
+---
+
+# Driver offers and reassignment
+
+A new offer shows the route, fare and remaining time. **Accept ride** reserves the trip for you. **Decline** sends it back to dispatch. Each driver receives at most one offer per trip.
+
+![Driver view showing the countdown, fare, and decision buttons](images/driver-offer.png)
+
+## Try a handoff
+
+Create a second driver with `make demo-driver`. Use a separate browser session, set both drivers to the same pickup and go online. Request a new ride. Decline the first offer or let its 15-second timer run out. The other eligible driver should receive the next offer. A late acceptance is rejected.
+
+If an accepted driver goes offline before pickup, the app starts a new five-minute search. The booking keeps its fare. If no other driver is available, the rider can cancel. Once the ride starts, assignment stays with the current driver.
+
+---
+
+# Live positions and trip controls
+
+## Choose how to share location
+
+The default position is a simulated landmark. To send device coordinates, go offline, select **Use device GPS**, choose **Go online** and grant browser permission. Use simulation if you are outside the pickup area. A device near another city cannot match a Hyderabad pickup.
+
+Only the assigned rider receives the active driver position through trip history. Other riders see a nearby count. The Live indicator confirms a WebSocket subscription. Polling covers missed messages. Position updates expire after 20 seconds without a fresh sample. Select **Go offline** to stop sharing. Closing a tab lets the last update expire.
+
+The map uses local landmarks by default. The optional **Street tiles** checkbox sends map-area requests to OpenStreetMap. Solid lines show OSRM routes. Dashed lines show a straight-line fallback.
+
+## Matching rules
+
+A worker searches H3 cells around the pickup and ranks eligible drivers within 1.5 km by straight-line distance. Drivers cannot match themselves or hold two active trips. A search lasts five minutes. If no driver matches, cancel the old request before trying again.
+
+| Driver action | API and expected result |
+| --- | --- |
+| Check assignment | GET /trips/availability returns a trip or null |
+| Go online or offline | POST /trips/availability accepts online, timestamp in milliseconds and a position when online |
+| Check nearby supply | POST /trips/nearby accepts lat and lon and returns a count |
+| Head to pickup | POST /trips/{id}/arrive → DRIVER_ARRIVING |
+| Start trip | POST /trips/{id}/start → IN_PROGRESS |
+| Complete trip | POST /trips/{id}/complete → COMPLETED |
+
+## If tracking stops
+
+Check permission, browser focus and device time. A stale sample or duplicate timestamp cannot refresh the position. Go offline and reconnect. Before pickup, dispatch looks for another driver after a position expires. After the trip starts, the same driver must reconnect.
+
+---
+
+# How the services work
+
+The React app sends same-origin requests through the Vite development proxy to Traefik on port 8080. Traefik routes each request to its owning Django service. Each service connects to its own PostgreSQL database.
+
+## API reference
+
+| Method and path | Result |
+| --- | --- |
+| POST /identity/register | Creates a rider. An existing username returns 409. |
+| POST /identity/login | Returns an access token and a refresh credential. |
+| POST /identity/refresh | Rotates the refresh credential once. Reuse returns 401. |
+| POST /identity/logout | Invalidates the supplied refresh credential. Returns 204. |
+| GET or POST /identity/driver | Reads status or submits one application per account. |
+| POST /trips | Accepts a route and an Idempotency-Key. Returns 202. |
+| GET /trips | Lists the authenticated rider’s recent trips. |
+| POST /trips/{trip_id}/cancel | Cancels a requested trip. A different rider gets 404. |
+
+The repository includes both request and response schemas in `contracts/openapi/`. The event catalog and JSON Schema live in `contracts/events/`.
+
+## Sessions and access
+
+Access JWTs last 15 minutes. The browser holds both credentials in memory. On a 401 it tries one renewal and replays the original request with the same booking key. Reloading clears browser memory. Identity stores a digest of each refresh credential and keeps the original seven-day expiry across rotations.
+
+**Logout revokes refresh access.** An already issued access token can still work until its expiry. A failed refresh requires a new login. Keep the development stack on loopback.
+
+## Booking and event delivery
+
+1. Trips uses the rider ID and request key to identify retries. The same key and route return the existing trip. A changed route with that key returns 409.
+2. One database transaction saves the trip, its history entry and the outgoing event. Cancellation locks the trip and records the second transition once.
+3. The relay sends the oldest pending event for each trip to `trips.v1`, keyed by trip UUID. It marks delivery after acknowledgment. A crash between acknowledgment and commit can cause duplicates. Consumers must deduplicate by event ID.
+
+---
+
+# Operations and verification
+
+## Staff access
+
+Run `make identity-admin` and `make trips-admin` in a second terminal to set up separate local staff credentials interactively. No default staff password is supplied.
+
+- In [Identity admin](http://localhost:8080/identity/admin/), open **Driver applications**, review both references, mark both checks and approve or reject.
+- In [Trips admin](http://localhost:8080/trips/admin/), inspect trips, trip events and outbox entries. Trip records are read-only. A blank sent timestamp means delivery is pending.
+
+## Repeatable checks
+
+Run these from the repository root after startup. They create synthetic accounts and persist test bookings. The full load test creates 3,000 bookings.
+
+| Command | What it checks |
+| --- | --- |
+| `make rides-check` | Authentication, conflicting keys, eight retries and rider isolation |
+| `make lifecycle-check` | Refresh reuse, logout, application, cancellation and broker order |
+| `make rides-burst` | 100 attempts to create a single trip |
+| `make rides-load` | 100 distinct booking requests per second for 30 seconds |
+| `make rides-load args="--rate 5 --seconds 5"` | A smaller run with 25 bookings |
+
+## Day 8 booking benchmark
+
+**3,000 distinct bookings in 30.00 seconds** at 100.0 requests per second. Median latency was 71.5 ms and p95 was 91.4 ms. All 3,000 associated outbox entries had a broker acknowledgment. The test used one authenticated synthetic rider and 16 client workers. It measures a short local run with fixed fares. It excludes matching and payment.
+
+Keep drivers offline during synthetic load tests. Fresh test requests participate in the same five-minute matching queue as demo rides.
+
+## Troubleshooting
+
+Run `make ps` if a service fails to respond. For delayed events, inspect `make logs s=trip-relay` and the [Redpanda dashboard](http://localhost:3000/d/ridemesh-redpanda). For API errors, use the [Rider API dashboard](http://localhost:3000/d/ridemesh-rides) and filter by endpoint. If the browser session expires, sign in and check history before submitting a new request.
+
+
+---
+
+# Recovery and diagnostics
+
+## What survives an interruption
+
+Trip history, pending events, assignments and processed request IDs live in PostgreSQL. Live coordinates expire in Redis. The dispatch worker runs separately using the Trips image and database. It consumes the trips.v1 topic with the dispatch-v1 group.
+
+The worker records the event ID and queues the request in the same transaction. It commits the Kafka offset afterward. A replay can repeat delivery while the stored ID prevents repeated processing. A trip row lock and a database uniqueness constraint guard assignment. A malformed envelope leaves its partition, offset and reason in **Rejected records** under Trips admin.
+
+## Verify the local installation
+
+Run the following separately with the application running. The checks create synthetic accounts and records. The recovery check briefly stops the local broker, so schedule it outside other demonstrations.
+
+```bash
+make dispatch-check
+make broker-recovery
+make rpk args="group describe dispatch-v1"
+make broker-check
+```
+
+The dispatch check competes two bookings for one driver, retries transitions and validates the event history. The recovery check books while the broker is stopped, waits for pending delivery, restarts the broker and replays the event twice. If the terminal is forcibly closed while the broker is stopped, run `make up` to restore it.
+
+## Day 9 verification
+
+| Check | Observed result |
+| --- | --- |
+| Two browser sessions | GPS emulation, match, movement, start and completion passed |
+| Competing trips | One active assignment, one waiting request |
+| Broker outage | Booking persisted, publication resumed and one receipt remained after replay |
+| Consumer | Stable group and zero lag after catch-up |
+| Code checks | 24 automated tests passed. Both OpenAPI contracts validated. |
+
+For delays inspect `make logs s=dispatch` and `make logs s=trip-relay`. A zero group lag means the worker caught up. It does not guarantee an eligible driver is online.
+
+
+---
+
+# Pricing, live updates and fleet testing
+
+## Read a quote
+
+The demo starts at ₹40 and adds ₹12 for each road kilometre between demo landmarks. Each waiting request above nearby supply adds 10% of the base fare, up to 50%. For a 5 km trip the base fare is ₹100. Two excess requests bring it to ₹120. Only completed rides generate a mock charge.
+
+The app refreshes the preview every 45 seconds. A signed quote lasts 60 seconds and belongs to one rider and route. A successful booking locks its price. An expired quote prompts a new review.
+
+## Live API additions
+
+| Interface | Purpose |
+| --- | --- |
+| POST /trips/quote | Return a signed amount, distance, multiplier and validity |
+| POST /trips/{id}/accept | Accept a current offer before expiry |
+| POST /trips/{id}/decline | Release the offer and skip this driver for this request |
+| WebSocket /live | Authenticate with an access token and receive refresh messages |
+
+If the connection drops, the browser shows **Polling** and reconnects automatically. A live socket signals changes. Authenticated HTTP requests retrieve the actual ride and position details. The design notes in docs/design/offers.md explain delivery and recovery.
+
+## Day 10 measurements
+
+`make offers-check` verified driver decline, timeout, late acceptance rejection, pre-pickup replacement, quote ownership and socket authentication. The browser check used two sessions with emulated GPS and completed the trip.
+
+`make fleet` created an isolated Redis container and moved 1,000 simulated drivers. It compared nearby-driver lists and ordering against exhaustive distance searches.
+
+| Measurement | Local result |
+| --- | --- |
+| Position updates and H3 cell changes | 5,000 updates, 220 cell changes |
+| Correct ranked candidate lists | 200 of 200 |
+| Median and p95 lookup time | 3.40 ms and 5.31 ms |
+| Automated tests | 26 passed |
+
+These timings cover the location index. They exclude the network journey through the app, Kafka delivery and the driver's response time.
+
+---
+
+# RideMesh · Receipts and refunds
+
+**Phase 3 · Local demo · 24 December 2026**
+
+RideMesh settles completed trips with simulated money. No card or bank account is required. Sign in again if your session predates the Payments service.
+
+1. Complete a trip in the driver window. In the rider window, open **Recent rides** and choose **Receipt** once the fare shows as paid.
+2. Select **Download receipt** to save a text copy. Check the fare against the original quote and compare the driver share with **Earnings** in the driver window.
+
+![Rider receipt showing the fare, driver share and platform fee](images/payment-receipt.png)
+
+## Reverse the demo fare
+
+Select **Refund demo fare**, then **Confirm refund**. The full fare is reversed once. The trip stays completed. The driver’s net earnings decrease by the original driver share. Download a fresh copy to keep the updated status.
+
+---
+
+# How settlement works
+
+## Follow a fare
+
+For a ₹165.72 trip the platform keeps ₹33.14 and the driver earns ₹132.58. RideMesh rounds the 20% fee to the nearest paisa and assigns the remainder to the driver. The ledger stores integer paise. Each row sums to zero.
+
+| Operation | Rider | Driver | Platform |
+| --- | ---: | ---: | ---: |
+| Capture | −16,572 | +13,258 | +3,314 |
+| Refund | +16,572 | −13,258 | −3,314 |
+
+## Check a delayed payment
+
+The worker reads completed rides from `trips.v1`. It retries after two and four seconds. If three attempts fail, open the receipt and select **Retry payment**. The same payment ID protects against duplicate charges if the gateway already succeeded. The trip view catches up when the next outcome arrives on `payments.v1`.
+
+## API access
+
+Use an Identity bearer token. Replace `{trip}` with the trip UUID. The server obtains the amount from the completed trip.
+
+| Request | Result |
+| --- | --- |
+| GET /payments | Latest 100 records across both roles and lifetime driver totals |
+| GET /payments/{trip} | Receipt for the rider or assigned driver |
+| POST /payments/{trip}/retry | Rider requeues a failed fare |
+| POST /payments/{trip}/refund | Rider reverses a captured fare in full |
+
+## Reproduce the checks
+
+Run `make rides-up` from the repository root. Run `make payments-check` to complete a local ride, replay completion twice and submit eight concurrent refunds. The verified result was one capture, one reversal and zero net earnings for the test driver.
+
+Run `make payments-load` for the isolated PostgreSQL test. All 10,000 fares settled despite 500 initial declines, 500 simulated lost responses and 1,000 replays. After 500 refunds the journal still balanced. The 19.82-second run excludes HTTP and broker delivery.
+
+---
+
+# RideMesh · Ratings and support
+
+**Phase 4 · Rider and staff guide · 24 December 2026**
+
+## After a ride
+
+Open **Recent rides** and find a completed trip. Choose **Rate this ride**, select one to five stars and optionally add a comment of up to 500 characters. Check it before submitting. The rating is final and visible to you and authorized staff.
+
+Use **Get help with this ride** for a fare dispute, a lost item or feedback on the ride. Describe the issue in up to 1,000 characters. Leave out sensitive details. You can open one case per completed ride.
+
+![A five-star review and a resolved fare dispute](images/support-reply.png)
+
+## Find the response
+
+The app shows a dismissible banner when ride status changes or support replies during your session. Open **Support · Resolved** for the full response. After signing back in, you can still read the reply in the latest 50 rides. The demo sends no email, SMS or device notifications.
+
+## Resolve a case as staff
+
+Run `make trips-admin` once if you need a local administrator. In Trips admin at **http://localhost:8080/trips/admin/**, open **Support cases**. Filter by topic or resolution and search by trip or rider ID. The dashboard counts all open and resolved cases. Staff with review access also see the average rating across all reviewed rides.
+
+Open a case, enter a reply and save. A nonempty reply closes the case. A reply does not move money. The rider can reverse a captured mock fare separately from the receipt.
+
+---
+
+# Payment reconciliation
+
+## Check the local records
+
+Start the stack with `make rides-up`. Run `make reconcile` from the repository root. The audit compares mock gateway receipts with payment status and the rider, driver and platform entries. It prints payment IDs for any discrepancies and exits with a nonzero status if any remain.
+
+A payment awaiting its first charge or a declined payment with no gateway receipt and no journal entry is consistent. If a worker is actively processing a payment, give it time to finish and run the audit again.
+
+| Finding | What to do |
+| --- | --- |
+| CAPTURE | The gateway recorded the correct fare. The local capture is missing. Check the ID and recover it. |
+| REFUND | The original capture matches and the gateway recorded a full reversal. Recover the missing refund. |
+| INVESTIGATE | Amounts, status or journal entries disagree. Inspect the records before taking action. |
+| ORPHAN | A gateway receipt has no matching payment. Trace the original trip and payment ID. |
+
+## Recover one confirmed operation
+
+Use the payment UUID from the report. Replace the placeholder before running the command.
+
+```bash
+make reconcile RECOVER=payment-uuid
+```
+
+Recovery locks the payment and rechecks the evidence. For a confirmed gap it posts the missing journal entry and queues the outcome in one transaction. It never calls the gateway. Repeating recovery on a consistent payment leaves it unchanged. Investigations and orphan receipts require separate review.
+
+## Verify the workflow
+
+- `make reconcile-check` uses temporary PostgreSQL tables. It rolls back a capture and a refund after recording the gateway result, recovers each twice and checks for duplicate entries. It also tests conflicting amounts and missing payments.
+- `make care-check` creates synthetic accounts, a ride, a review and an open case on the local stack. It checks access, validation, repeated submissions and history. The test records persist.
+
+---
+
+# RideMesh · Plan a ride
+
+**Phase 5 · Rider guide · 24 December 2026**
+
+Choose a pickup and destination. Open **Schedule, promo & saved places**. Leave the time blank to ride now, or choose a time in the next 30 days. The browser uses your local time.
+
+![Booking options with the RIDE20 code and a saved Work landmark](images/planning.png)
+
+## Save time and check the price
+
+- Set **Saved Home** or **Saved Work** to one of five landmarks. Select **From here** or **To here** to use it. Choose **No saved place** to remove it.
+- Enter **RIDE20** for 20% off, capped at ₹50. A ₹100 fare becomes ₹80. A ₹300 fare becomes ₹250. Check the displayed saving before you book. The code is reusable in this demo.
+- Select **Schedule ride**. The fare locks now. Driver search starts at the chosen time and lasts up to five minutes. A driver is not reserved in advance. To change the time, cancel in **Recent rides** and book again.
+
+---
+
+# History and driver performance
+
+## Export your rides
+
+Under **Recent rides**, choose **Download all rides (CSV)**. The screen shows up to 50 recent requests. The file includes your complete rider history, newest first, including scheduled and cancelled requests.
+
+The file contains trip IDs, booking and scheduled times in UTC, pickup and destination coordinates, status, promo, currency, fare in paise and payment status. Divide the fare by 100 for rupees. A cancelled ride can have a quoted fare without a charge. Keep this file private because it includes location history.
+
+## Read the driver figures
+
+Approved drivers see lifetime performance above their ride history. A scheduled trip counts once it is completed. Gross fares include the full discounted fare before fees or refunds. Use **Earnings** to see the actual simulated driver share after reversals.
+
+| Example | Amount |
+| --- | ---: |
+| Original quote | ₹100 |
+| Fare after RIDE20 | ₹80 |
+| Driver share before a refund | ₹64 |
+| Platform fee | ₹16 |
+| Driver net after a full refund | ₹0 |
+
+## Check dispatch and recovery
+
+From the repository root, run `make rides-up` and then `make ride-health`. Any schedule, unpublished trip event or expired offer delayed by more than 60 seconds triggers a nonzero exit. Inspect `make logs s=dispatch` for matching and `make logs s=trip-relay` for event delivery.
+
+After a delay, dispatch uses only the remaining portion of the original five minutes. If time runs out, the app shows **Search ended**. Cancel and request again.
+
+- `make planning-check` creates local test accounts and verifies booking, cancellation, replay, fare, driver figures and private CSV export.
+- `make schedule-recovery-check` simulates a delay and rolls back its test records. It checks the monitor and confirms that dispatch respects the original search window.
+
+---
+
+# RideMesh · Routes and sharing
+
+**Phase 6 · Rider guide · 24 December 2026**
+
+Choose two landmarks and select **Standard** or **XL**. XL costs 1.4 times the Standard tariff at the same demand level. Promotions apply afterward. Each class has its own available drivers and demand multiplier.
+
+The map shows estimated driving time. Once the trip starts, the arrival clock adds this duration to the recorded start time. Traffic and changes of route do not update the estimate.
+
+![Shared trip with route and driver position](images/shared-trip.png)
+
+## Share an active trip
+
+In **Recent rides**, open **Share this trip** after a driver accepts. Choose **Create private link** and copy it into a separate browser window on this computer. Anyone with the link can see both stops and the driver's position. **Stop sharing** revokes access. Links also end after 30 minutes, replacement, reassignment, cancellation or completion.
+
+**Emergency assistance** opens the phone dialer for [India's 112 service](https://www.mha.gov.in/sites/default/files/AREnglish_24032026.pdf#page=301) on supported devices. Use it only for a real emergency. RideMesh sends no alert or location to responders.
+
+---
+
+# Driver review and staff reports
+
+## Apply with demo references
+
+Open **Drive with RideMesh** and choose a vehicle class. Enter synthetic details only. Each demo document reference needs the prefix shown and four to twelve uppercase letters or digits after it.
+
+| Field | Example |
+| --- | --- |
+| Vehicle class | XL |
+| Vehicle model | Demo van |
+| Registration plate | DEMO 123 |
+| Demo licence reference | DEMO-DL-1234 |
+| Demo registration reference | DEMO-RC-1234 |
+
+Submit once. The application stays pending until staff review it. Use **Check status** to refresh. The demo checks the reference formats and records a staff decision. It does not authenticate real documents or consult government registries.
+
+## Review an application
+
+1. Run `make identity-admin` if you need a local staff account.
+2. Open [Identity admin](http://127.0.0.1:8080/identity/admin/) and select **Driver applications**. Find the record by username or plate.
+3. Review the two demo references and vehicle category. Mark both checks before approving. Staff can also reject an application.
+4. For a quick test, `make demo-driver CATEGORY=XL` creates a preapproved synthetic XL driver. The default class is Standard.
+
+## Read the dashboard
+
+Run `make trips-admin` to create separate credentials if needed. Open [Trips admin](http://127.0.0.1:8080/trips/admin/trips/trip/). Filter by class, booking date, ride status or payment status. The summary follows the current filters.
+
+Completion is completed rides divided by all requests in the selection. Gross fares count completed trips before refunds and platform fees. Compare the refund count with the payment audit before interpreting gross fares as revenue.
+
+---
+
+# Local deployment and load tests
+
+## Run the built app
+
+With Docker Compose, uv and Node.js installed, run the following from the repository root.
+
+```bash
+make deploy-local
+```
+
+Open [RideMesh on port 8080](http://127.0.0.1:8080/). This command runs tests, installs locked browser dependencies, builds the app and backend images, migrates databases and starts the local stack. It checks the dispatch queues and the web entry point. A custom TRAEFIK_PORT changes the address printed by the command.
+
+Use `make ps` for container health. Use `make down` to stop the project while retaining named volumes. This deployment stays on loopback. Shared links work only on the same machine.
+
+## Reproduce the checks
+
+| Command | Scope |
+| --- | --- |
+| make admin-check | Approval gate and filtered reports in rolled-back transactions |
+| make mobility-check | Category selection, quotes and link lifecycle with test accounts |
+| make quote-load | One synthetic rider, 80 requests at each concurrency level |
+| make reconcile | Compare mock gateway records and ledger entries |
+
+## Measured quote performance
+
+| Concurrent clients | Quotes per second | p95 latency |
+| --- | ---: | ---: |
+| 1 | 51.3 | 32.5 ms |
+| 4 | 148.2 | 42.8 ms |
+| 12 | 167.3 | 96.8 ms |
+
+All 240 requests succeeded in this short local run. It measured cached road quotes through the gateway. It excludes dispatch, settlement and live routing.
+
+Route data comes from [OSRM](https://project-osrm.org/) and [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under ODbL. The snapshot covers all 20 directed routes among the five landmarks. Other points use straight-line distance without an arrival estimate.

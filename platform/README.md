@@ -5,6 +5,7 @@ Postgres, Redis and Redpanda for local development, plus an optional observabili
 ```bash
 make up          # start Postgres, Redis, Redpanda; wait until healthy (creates .env on first run)
 make obs-up      # also start observability; Grafana on http://localhost:3000
+make broker-check # verify the Redpanda dashboard after make up and make obs-up
 make otel-smoke  # send a test trace, metric and log line; fails if Grafana can't find them
 make hello-up    # build and start Traefik and the hello services (and observability)
 make trace-check # request through Traefik; fails unless Tempo shows one trace across both
@@ -241,3 +242,41 @@ The laptop had 9 GiB in swap, so these latencies are noisy (round 1 was up to 2�
 | --- | --- |
 | Spans per chain request | 9: traefik 2, hello-django 2, hello-flask 2, hello-fastapi 3 |
 | Latency through Traefik, `/django/hello` vs `/django/chain` (p50 / p95) | 5.3–6.3 / 8.3–11.1 ms vs 15.5–18.0 / 19.7–22.8 ms |
+
+### Redpanda dashboard
+
+Run `make up`, then `make obs-up` and `make broker-check`. Open [RideMesh · Redpanda](http://localhost:3000/d/ridemesh-redpanda) in Grafana. Prometheus scrapes the broker's internal `/public_metrics` endpoint every 10 seconds. The dashboard shows scrape success, broker count, total and unavailable partitions, and one-minute rates for produced and fetched records in the Kafka namespace.
+
+Starting only the hello services leaves the broker offline unless the core stack was already running. In that case the scrape reports 0. Start the core stack with `make up` to restore it. When upgrading the LGTM image, compare [prometheus.yaml](monitoring/prometheus.yaml) with the new image defaults and preserve the Redpanda scrape job.
+
+### Rider and driver stack
+
+`make rides-up` builds the Identity and Trips images, runs migrations, creates trips.v1 if absent and starts two workers using the Trips image. The relay delivers outbox events. Dispatch consumes them with the dispatch-v1 group. Both use the trips application role. Redis holds online positions. The driver endpoint asks Identity for approval over the Compose network.
+
+Read the [two-window demo guide](../docs/rider-guide.md) and [dispatch notes](../docs/design/dispatch.md) for the test commands. Run `make logs s=dispatch` for consumer errors. `make broker-recovery` temporarily stops this stack's broker and restarts it. Do not run it alongside a demonstration. Use `make up` to restore the broker if the recovery script is interrupted.
+
+### Live updates and fleet checks
+
+The realtime container serves WebSockets behind Traefik at /live. It uses the Trips image with only the public verification key and Redis connectivity. Run `make offers-check` to test the gateway and two-driver reassignment. The test takes at least 16 seconds to allow a real offer to expire.
+
+`make fleet` runs a temporary Redis instance on an ephemeral loopback port, then stops the instance on exit. It leaves the application driver pool untouched. See the [offer and pricing notes](../docs/design/offers.md) for configuration and scope.
+
+## Mock settlement
+
+Run `make rides-up` to migrate the payments database and launch the API and worker. Sign in again to obtain a token with the payments audience. A fresh payments-v1 group reads retained trip completions, including earlier local demo rides. No external processor is involved.
+
+For a controlled local failure exercise, set one worker variable when starting the stack. `MOCK_FAILURE_PERCENT=100 make rides-up` declines new captures. `MOCK_TIMEOUT_PERCENT=100 make rides-up` loses the first response after the mock records a capture. `MOCK_LATENCY_MS` adds up to 1,000 ms per attempt. Defaults are zero. These settings affect all new demo rides on this stack. Restore defaults with `make rides-up` after clearing any overrides. Retry failed fares in the rider receipt.
+
+Run `make payments-check` for a persistent synthetic ride and refund. Run `make payments-load` to test settlement using temporary tables and deterministic failures. See the [payments guide](../docs/payments-guide.md).
+
+## Support and payment recovery
+
+See the [staff workflow and recovery guide](../docs/support-guide.md) for the Trips dashboard, synthetic cases, read-only audit and single-payment repair commands.
+
+## Scheduled ride operations
+
+After `make rides-up`, run `make ride-health` to flag schedules, pending trip events or expired offers delayed by more than 60 seconds. Check `make ps` as well, since an idle queue alone does not establish worker health. Use `make planning-check` for a synthetic ride and `make schedule-recovery-check` for a rolled-back timing exercise. See the [planning guide](../docs/planning-guide.md).
+
+## Local web deployment
+
+Use `make deploy-local` for a compiled browser bundle behind the same Traefik gateway. See the [operator guide](../docs/mobility-guide.md) for the deployment steps and concurrent quote checks.

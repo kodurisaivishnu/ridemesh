@@ -1,0 +1,9 @@
+{% extends "admin/change_list.html" %}
+{% block content %}
+<div class="module">
+<h2>Ride support · All rides</h2>
+<p>{{ open_count }} open &nbsp; · &nbsp; {{ closed_count }} resolved {% if rating %} &nbsp; · &nbsp; {{ rating|floatformat:2 }} / 5 average rating{% endif %}</p>
+<p>Open a case and save a reply to resolve it. The rider will see the reply. Refunds are separate.</p>
+</div>
+{{ block.super }}
+{% endblock %}
