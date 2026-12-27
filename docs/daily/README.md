@@ -30,3 +30,4 @@ File names use a three-digit day number so they sort in order: `day-001-2026-10-
 | [012](day-012-2026-12-24.md) | 2026-12-24 | 4 | Reviews, notifications, support dashboard and payment reconciliation | Browser, access and recovery checks passed |
 | [013](day-013-2026-12-24.md) | 2026-12-24 | 5 | Scheduling, discounts, saved places, driver metrics, CSV and monitoring | Live planning and recovery checks passed |
 | [014](day-014-2026-12-24.md) | 2026-12-24 | 6 | Road routes, vehicle classes, safety, sharing, reviews, analytics and deployment | Local deployment and load tests verified |
+| [015](day-015-2026-12-27.md) | 2026-12-27 | 7 | Ordered stops, wallets, driver bonuses, risk review, recovery and deployment checks | Local stack and restore drill verified |

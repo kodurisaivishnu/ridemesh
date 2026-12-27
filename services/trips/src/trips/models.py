@@ -12,6 +12,15 @@ RESERVED = ("OFFERED", *ACTIVE)
 
 
 class Trip(models.Model):
+    stops = models.JSONField(default=list)
+    reached: models.PositiveSmallIntegerField[int, int] = models.PositiveSmallIntegerField(
+        default=0
+    )
+    risk_reason: models.CharField[str, str] = models.CharField(
+        max_length=60, default="", blank=True
+    )
+    risk_reviewed: models.BooleanField[bool, bool] = models.BooleanField(default=False)
+
     category: models.CharField[str, str] = models.CharField(max_length=10, default="STANDARD")
     share_key: models.UUIDField[uuid.UUID | None, uuid.UUID | None] = models.UUIDField(
         null=True, editable=False

@@ -40,3 +40,12 @@ def test_refund_requires_capture() -> None:
         refund(conn, {"status": "FAILED"})
     refund(conn, {"status": "REFUNDED"})
     conn.execute.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("amount", "stops", "expected"), [(10000, 1, 1000), (3000, 2, 600), (40000, 2, 2000)]
+)
+def test_platform_funds_bonus(amount: int, stops: int, expected: int) -> None:
+    rider, driver, fee = split(amount, stops)
+    assert driver == split(amount)[1] + expected
+    assert fee >= 0 and rider == -amount and rider + driver + fee == 0

@@ -1,10 +1,36 @@
 openapi: 3.0.3
-info: {title: RideMesh Trips, version: 1.4.0}
+info: {title: RideMesh Trips, version: 1.5.0}
 servers:
   - url: http://localhost:8080
 security:
   - bearer: []
 paths:
+  /trips/{trip_id}/stop:
+    post:
+      summary: Assigned driver confirms a one-based intermediate stop during the ride
+      parameters:
+        - {name: trip_id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [index]
+              properties:
+                index: {type: integer, minimum: 1, maximum: 2}
+      responses:
+        '200':
+          description: Updated trip or replay of an already confirmed stop
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Trip'}
+        '400': {description: Stop missing or outside this itinerary}
+        '401': {description: Invalid access token}
+        '403': {description: Driver approval required}
+        '404': {description: Assignment unavailable}
+        '409': {description: Invalid state or stop order}
+        '503': {description: Driver service unavailable}
   /trips/{trip_id}/share:
     post:
       summary: Issue a 30-minute link for the rider's active trip and invalidate any previous link
@@ -173,6 +199,7 @@ paths:
                 properties:
                   quote: {type: string}
                   discount_minor: {type: integer, minimum: 0, maximum: 5000}
+                  stops: {$ref: '#/components/schemas/Stops'}
                   meters: {type: integer, minimum: 0}
                   line: {$ref: '#/components/schemas/Line'}
                   seconds: {type: integer, nullable: true}
@@ -470,6 +497,11 @@ components:
       properties:
         lat: {type: number, minimum: -90, maximum: 90}
         lon: {type: number, minimum: -180, maximum: 180}
+    Stops:
+      type: array
+      description: Ordered intermediate points. Each location on the route must be distinct.
+      maxItems: 2
+      items: {$ref: '#/components/schemas/Point'}
     Line:
       type: array
       description: Simplified longitude and latitude pairs, empty for straight-line fallback
@@ -485,6 +517,7 @@ components:
         meters: {type: integer}
         seconds: {type: integer, nullable: true}
         line: {$ref: '#/components/schemas/Line'}
+        stops: {$ref: '#/components/schemas/Stops'}
         arrival_at: {type: string, format: date-time}
     Booking:
       allOf:
@@ -492,6 +525,7 @@ components:
         - type: object
           properties:
             category: {type: string, enum: [STANDARD, XL], default: STANDARD}
+            stops: {$ref: '#/components/schemas/Stops'}
             scheduled_at: {type: string, format: date-time, description: Future search start within 30 days}
             promo: {type: string, enum: [RIDE20, '']}
     Route:
@@ -518,6 +552,8 @@ components:
               oneOf:
                 - {$ref: '#/components/schemas/Road'}
                 - {type: object, nullable: true, enum: [null]}
+            stops: {$ref: '#/components/schemas/Stops'}
+            reached: {type: integer, minimum: 0, maximum: 2}
             payment_status: {type: string, nullable: true, enum: [PENDING, FAILED, CAPTURED, REFUNDED, null]}
             status: {type: string, enum: [SCHEDULED, REQUESTED, OFFERED, MATCHED, DRIVER_ARRIVING, IN_PROGRESS, CANCELLED, COMPLETED]}
             offer_until: {type: string, format: date-time, nullable: true}

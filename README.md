@@ -2,7 +2,9 @@
 
 A ride-hailing platform in the style of Uber, built to learn how production systems fail and how to fix them.
 
-**Phase 6 · Road routes, trip sharing and local deployment** — Match a rider with a nearby approved driver, follow the vehicle on a map and complete the trip. Read the [rider guide](docs/rider-guide.md) or [download the PDF](docs/RideMesh-Rider-Guide.pdf). See the [daily progress log](docs/daily/).
+**Phase 7 · Multi-stop rides, demo wallets and recovery** — Match a rider with a nearby approved driver, follow the vehicle on a map and complete the trip. Read the [rider guide](docs/rider-guide.md) or [download the PDF](docs/RideMesh-Rider-Guide.pdf). See the [daily progress log](docs/daily/).
+
+Choose up to two intermediate stops, inspect your mock wallet and check driver bonuses. Read the [Phase 7 guide](docs/phase-seven.md), [PDF](docs/RideMesh-Phase-7.pdf) and [recovery notes](docs/design/recovery.md).
 
 Run `make deploy-local` to build the full local app at [port 8080](http://127.0.0.1:8080/). Read the [Phase 6 guide](docs/mobility-guide.md), [PDF](docs/RideMesh-Mobility.pdf) and [technical notes](docs/design/mobility.md). Road snapshot © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL, via OSRM.
 

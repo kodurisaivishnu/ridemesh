@@ -280,3 +280,7 @@ After `make rides-up`, run `make ride-health` to flag schedules, pending trip ev
 ## Local web deployment
 
 Use `make deploy-local` for a compiled browser bundle behind the same Traefik gateway. See the [operator guide](../docs/mobility-guide.md) for the deployment steps and concurrent quote checks.
+
+## Backup and release checks
+
+See the [recovery runbook](../docs/design/recovery.md) and [command guide](../docs/phase-seven.md) before using the snapshot, restore and deployment checks.

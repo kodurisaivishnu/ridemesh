@@ -2,6 +2,7 @@
 
 import json
 from datetime import timedelta
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,10 +21,24 @@ def directions(a: Position, b: Position) -> dict[str, Any]:
     return {"meters": round(distance(a, b)), "seconds": None, "line": []}
 
 
+def itinerary(a: Position, b: Position, stops: list[Position]) -> dict[str, Any]:
+    if not stops:
+        return directions(a, b)
+    points = [a, *stops, b]
+    legs = [directions(x, y) for x, y in pairwise(points)]
+    known = all(leg["seconds"] is not None for leg in legs)
+    return {
+        "meters": sum(leg["meters"] for leg in legs),
+        "seconds": sum(leg["seconds"] for leg in legs) if known else None,
+        "line": [point for leg in legs for point in leg["line"]] if known else [],
+        "stops": stops,
+    }
+
+
 def trip_road(trip: "Trip") -> dict[str, Any]:
     from .models import TripEvent
 
-    route = directions(trip.pickup, trip.destination)
+    route = itinerary(trip.pickup, trip.destination, trip.stops)
     if trip.status == "IN_PROGRESS" and route["seconds"]:
         start = (
             TripEvent.objects.filter(trip=trip, event_type="trip.started")

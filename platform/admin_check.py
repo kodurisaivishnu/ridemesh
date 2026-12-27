@@ -1,5 +1,6 @@
 """Exercise staff views with temporary records in the selected service transaction."""
 
+from typing import Any
 from uuid import uuid4
 
 import django
@@ -45,7 +46,35 @@ def main() -> None:
             view = client.get(path, {"category__exact": "XL"})
             if view.status_code != 200 or b"Gross fares" not in view.content:
                 raise RuntimeError("Missing analytics")
-            print("Filtered staff analytics rendered.")
+            model = apps.get_model("trips", "Trip")
+            row = model.objects.create(
+                rider_id=uuid4(),
+                request_key=uuid4().hex,
+                pickup={},
+                destination={},
+                fare_minor=120000,
+                currency="INR",
+                risk_reason="Test signal",
+            )
+            payload = {"action": "review_flags", "_selected_action": str(row.pk), "index": "0"}
+            viewer: Any = get_user_model().objects.create(
+                username="readonly_" + uuid4().hex, is_staff=True
+            )
+            permission = apps.get_model("auth", "Permission").objects.get(
+                content_type__app_label="trips", codename="view_trip"
+            )
+            viewer.user_permissions.add(permission)
+            client.force_login(viewer)
+            client.post(path, payload)
+            row.refresh_from_db()
+            if row.risk_reviewed:
+                raise RuntimeError("Read-only staff could review flags")
+            client.force_login(user)
+            client.post(path, payload)
+            row.refresh_from_db()
+            if not row.risk_reviewed:
+                raise RuntimeError("Review action failed")
+            print("Filtered analytics and staff review permissions passed.")
         transaction.set_rollback(True)
 
 

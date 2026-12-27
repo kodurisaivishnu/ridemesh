@@ -1,7 +1,7 @@
 import { Safety, Follow } from "./Safety";
 import type { Road } from "./LiveMap";
 import { Care, type Feedback } from "./Care";
-import { Earnings, PaymentCard, type Summary } from "./Payments";
+import { Wallet, Earnings, PaymentCard, type Summary } from "./Payments";
 import { useLive } from "./useLive";
 import { LiveMap } from "./LiveMap";
 import { useState, useRef, useEffect } from "react";
@@ -41,6 +41,8 @@ function OfferTimer({ until }: { until: string }) {
   );
 }
 type Trip = Feedback & {
+  stops: Point[];
+  reached: number;
   category: string;
   road: Road | null;
   scheduled_at: string | null;
@@ -110,7 +112,11 @@ function App() {
   const [shortcuts, setShortcuts] = useState<Record<string, string>>({});
   const [stats, setStats] = useState<Performance | null>(null);
   const [category, chooseCategory] = useState("STANDARD");
+  const [stops, setStops] = useState<string[]>([]);
+  const topUpKey = useRef("");
+  const invalidRoute = new Set([from, ...stops, to]).size !== stops.length + 2;
   const route = {
+    ...(stops.length ? { stops: stops.map((name) => places[name]) } : {}),
     category,
     pickup: places[from],
     destination: places[to],
@@ -122,7 +128,7 @@ function App() {
   useEffect(() => {
     setEstimate(null);
     setQuoteError(false);
-    if (!token || from === to || (promo && promo !== "RIDE20")) return;
+    if (!token || invalidRoute || (promo && promo !== "RIDE20")) return;
     let stop = false,
       timer = 0;
     async function fetchQuote() {
@@ -199,6 +205,8 @@ function App() {
   }
   function logout() {
     generation.current++;
+    setStops([]);
+    topUpKey.current = "";
     chooseCategory("STANDARD");
     setStats(null);
     setShortcuts({});
@@ -264,6 +272,7 @@ function App() {
       throw e;
     });
     pending.current.delete(routeKey);
+    setStops([]);
     schedule("");
     setPromo("");
     history(
@@ -356,6 +365,10 @@ function App() {
             : Date.parse(t.created_at) + 300000),
     );
   const shown = assignment ?? riderTrip;
+  const nextStop =
+    assignment?.status === "IN_PROGRESS"
+      ? assignment.stops[assignment.reached]
+      : null;
   const next: Record<string, [string, string]> = {
     MATCHED: ["arrive", "Head to pickup"],
     DRIVER_ARRIVING: ["start", "Start trip"],
@@ -541,7 +554,13 @@ function App() {
               {assignment && (
                 <div>
                   <b>
-                    {place(assignment.pickup)} → {place(assignment.destination)}
+                    {[
+                      assignment.pickup,
+                      ...assignment.stops,
+                      assignment.destination,
+                    ]
+                      .map(place)
+                      .join(" → ")}
                   </b>
                   <p>
                     {assignment.category} · {rupees(assignment.fare_minor)} ·{" "}
@@ -602,8 +621,8 @@ function App() {
                             "/trips/" +
                               assignment.trip_id +
                               "/" +
-                              next[assignment.status][0],
-                            {},
+                              (nextStop ? "stop" : next[assignment.status][0]),
+                            nextStop ? { index: assignment.reached + 1 } : {},
                           );
                           assign(
                             updated.status === "COMPLETED" ? null : updated,
@@ -611,7 +630,12 @@ function App() {
                         })
                       }
                     >
-                      {next[assignment.status][1]}
+                      {nextStop
+                        ? "Confirm stop " +
+                          (assignment.reached + 1) +
+                          " · " +
+                          place(nextStop)
+                        : next[assignment.status][1]}
                     </button>
                   )}
                 </div>
@@ -680,7 +704,7 @@ function App() {
               <small>Hyderabad · Demo ride</small>
               <h1>{titles[trips[0]?.status] ?? "Ride requested"}</h1>
               <h3>
-                {from} → {to}
+                {[from, ...(trips[0]?.stops ?? []).map(place), to].join(" → ")}
               </h3>
               <p>
                 {trips[0]?.status === "SCHEDULED" && trips[0].scheduled_at
@@ -745,6 +769,51 @@ function App() {
                   {options}
                 </select>
               </label>
+              {stops.map((name, i) => (
+                <div className="stop-row" key={i}>
+                  <label>
+                    Stop {i + 1}
+                    <select
+                      disabled={busy}
+                      value={name}
+                      onChange={(e) =>
+                        setStops(
+                          stops.map((old, j) =>
+                            j === i ? e.target.value : old,
+                          ),
+                        )
+                      }
+                    >
+                      {options}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    className="link"
+                    disabled={busy}
+                    onClick={() => setStops(stops.filter((_, j) => j !== i))}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+              {stops.length < 2 && (
+                <button
+                  className="link add-stop"
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    setStops([
+                      ...stops,
+                      Object.keys(places).find(
+                        (k) => ![from, to, ...stops].includes(k),
+                      )!,
+                    ])
+                  }
+                >
+                  + Add stop
+                </button>
+              )}
               <label>
                 Destination
                 <select
@@ -833,8 +902,8 @@ function App() {
                     : near + " available within 1.5 km of pickup"}
               </p>
               <p>
-                {from === to ? (
-                  "Choose different locations."
+                {invalidRoute ? (
+                  "Choose different locations for all stops."
                 ) : promo && promo !== "RIDE20" ? (
                   "Unknown promo. Try RIDE20 or clear the code."
                 ) : when &&
@@ -866,7 +935,7 @@ function App() {
               </p>
               <button
                 className="primary"
-                disabled={busy || from === to || !price}
+                disabled={busy || invalidRoute || !price}
               >
                 {busy ? "Saving…" : when ? "Schedule ride →" : "Request ride →"}
               </button>
@@ -982,6 +1051,28 @@ function App() {
                   : ""}
               </p>
             )}
+            {payments && (
+              <Wallet
+                wallet={payments.wallet}
+                busy={busy}
+                add={() =>
+                  void run(async () => {
+                    const version = generation.current;
+                    topUpKey.current ||= crypto.randomUUID();
+                    const wallet = await api(
+                      "/payments/wallet/top-up",
+                      {},
+                      token,
+                      topUpKey.current,
+                    );
+                    if (version === generation.current) {
+                      topUpKey.current = "";
+                      setPayments({ ...payments, wallet });
+                    }
+                  })
+                }
+              />
+            )}
             {paymentError && (
               <p role="alert">Receipts temporarily unavailable. Retrying…</p>
             )}
@@ -1031,7 +1122,7 @@ function App() {
             {trips.map((t) => (
               <div className="trip" key={t.trip_id}>
                 <b>
-                  {place(t.pickup)} → {place(t.destination)}
+                  {[t.pickup, ...t.stops, t.destination].map(place).join(" → ")}
                 </b>
                 <p>
                   {new Date(t.created_at).toLocaleString()} · {t.currency}{" "}
@@ -1041,6 +1132,11 @@ function App() {
                   {t.status}
                   {t.promo ? " · " + t.promo : ""}
                 </small>
+                {t.stops.length > 0 && (
+                  <p>
+                    {t.reached} of {t.stops.length} stops reached
+                  </p>
+                )}
                 {t.scheduled_at && (
                   <p>
                     Scheduled for {new Date(t.scheduled_at).toLocaleString()}

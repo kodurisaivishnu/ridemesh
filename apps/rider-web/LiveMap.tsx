@@ -4,6 +4,7 @@ import "leaflet/dist/leaflet.css";
 
 export type Road = {
   arrival_at?: string;
+  stops?: Point[];
   line: [number, number][];
   seconds: number | null;
   meters: number;
@@ -81,6 +82,21 @@ export function LiveMap({
         offset: [0, origin ? 7 : -7],
       });
     }
+    road?.stops?.forEach((point, index) => {
+      bounds.extend(xy(point));
+      L.circleMarker(xy(point), {
+        radius: 7,
+        color: "white",
+        weight: 2,
+        fillColor: "#825109",
+        fillOpacity: 1,
+      })
+        .bindTooltip("Stop " + (index + 1), {
+          permanent: true,
+          direction: "top",
+        })
+        .addTo(layer);
+    });
     if (driver) {
       bounds.extend(xy(driver));
       L.circleMarker(xy(driver), {

@@ -1,4 +1,5 @@
 import csv
+import json
 from collections.abc import Iterator
 from typing import Any
 from uuid import UUID
@@ -66,6 +67,8 @@ def rows(rider: UUID) -> Iterator[str]:
             "fare_minor",
             "currency",
             "payment_status",
+            "stops_json",
+            "reached",
         ]
     )
     for trip in (
@@ -85,6 +88,8 @@ def rows(rider: UUID) -> Iterator[str]:
                 trip.fare_minor,
                 trip.currency,
                 trip.payment_status or ("PENDING" if trip.status == "COMPLETED" else ""),
+                json.dumps(trip.stops),
+                trip.reached,
             ]
         )
 

@@ -22,3 +22,6 @@ node_modules/
 # Editors and OS
 .idea/
 .DS_Store
+
+# Private local PostgreSQL archives
+.backups/

@@ -1,11 +1,27 @@
 openapi: 3.0.3
 info:
   title: RideMesh mock payments
-  version: 1.0.0
+  version: 1.1.0
   description: All amounts are integer INR paise. Only completed trips enter settlement.
 security:
   - bearer: []
 paths:
+  /payments/wallet/top-up:
+    post:
+      summary: Add a fixed INR 500 in demo credit once per rider and request UUID
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Current wallet after a new credit or replay
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Wallet'}
+        '400': {description: Missing or malformed request UUID}
+        '401': {$ref: '#/components/responses/Unauthorized'}
   /payments:
     get:
       summary: Latest 100 payments across both roles and lifetime driver totals
@@ -16,16 +32,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [rides, earnings, totals]
+                required: [rides, earnings, totals, wallet]
                 properties:
                   rides: {$ref: '#/components/schemas/Receipts'}
                   earnings: {$ref: '#/components/schemas/Receipts'}
+                  wallet: {$ref: '#/components/schemas/Wallet'}
                   totals:
                     type: object
-                    required: [earned, reversed, net]
+                    required: [earned, reversed, net, bonuses]
                     properties:
                       earned: {type: integer}
                       reversed: {type: integer}
+                      bonuses: {type: integer, description: Net bonuses included in net earnings}
                       net: {type: integer}
         '401': {$ref: '#/components/responses/Unauthorized'}
   /payments/{trip}:
@@ -75,17 +93,34 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Receipt'}
   schemas:
+    Wallet:
+      type: object
+      required: [balance_minor, transactions]
+      properties:
+        balance_minor: {type: integer, description: Lifetime demo balance in paise. May be negative.}
+        transactions:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [operation, amount, posted_at, trip_id]
+            properties:
+              operation: {type: string, enum: [TOP_UP, CAPTURE, REFUND]}
+              amount: {type: integer, description: Signed change in paise}
+              posted_at: {type: string, description: HTTP date in GMT}
+              trip_id: {type: string, format: uuid, nullable: true}
     Receipts:
       type: array
       items: {$ref: '#/components/schemas/Receipt'}
     Receipt:
       type: object
-      required: [trip_id, payment_id, status, fare_minor, driver_minor, fee_minor, currency, attempts, error_code, captured_at, refunded_at]
+      required: [trip_id, payment_id, status, fare_minor, driver_minor, bonus_minor, fee_minor, currency, attempts, error_code, captured_at, refunded_at]
       properties:
         trip_id: {type: string, format: uuid}
         payment_id: {type: string, format: uuid}
         status: {type: string, enum: [PENDING, FAILED, CAPTURED, REFUNDED]}
         fare_minor: {type: integer, minimum: 1}
+        bonus_minor: {type: integer, minimum: 0, maximum: 2000, description: Original incentive included in the driver share}
         driver_minor: {type: integer, minimum: 0}
         fee_minor: {type: integer, minimum: 0}
         currency: {type: string, enum: [INR]}

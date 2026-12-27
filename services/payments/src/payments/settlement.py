@@ -14,10 +14,14 @@ type Gateway = Callable[[UUID, str, int], str | None]
 type Payment = dict[str, Any]
 
 
-def split(amount: int) -> tuple[int, int, int]:
+def incentive(amount: int, stops: int) -> int:
+    return min((amount + 2) // 5, 1000 * stops)
+
+
+def split(amount: int, stops: int = 0) -> tuple[int, int, int]:
     if amount <= 0:
         raise ValueError("Expected a positive fare")
-    fee = (amount + 2) // 5
+    fee = (amount + 2) // 5 - incentive(amount, stops)
     return -amount, amount - fee, fee
 
 
@@ -27,24 +31,28 @@ def ingest(conn: Connection, event: dict[str, Any], key: bytes | None) -> None:
     rider = UUID(data["rider_id"])
     driver = UUID(data["driver_id"])
     amount = data["fare_minor"]
+    stops = data.get("stop_count", 0)
     if (
         key != str(trip).encode()
         or event["schema_version"] != 1
         or data["currency"] != "INR"
+        or type(stops) is not int
+        or not 0 <= stops <= 2
         or rider == driver
         or type(amount) is not int
         or not 0 < amount <= 2147483647
     ):
         raise ValueError("Invalid trip completion")
     conn.execute(
-        text("""INSERT INTO payments(trip_id,event_id,rider_id,driver_id,amount)
-        VALUES (:trip,:event,:rider,:driver,:amount) ON CONFLICT DO NOTHING"""),
+        text("""INSERT INTO payments(trip_id,event_id,rider_id,driver_id,amount,stop_count)
+        VALUES (:trip,:event,:rider,:driver,:amount,:stops) ON CONFLICT DO NOTHING"""),
         {
             "trip": trip,
             "event": UUID(event["event_id"]),
             "rider": rider,
             "driver": driver,
             "amount": amount,
+            "stops": stops,
         },
     )
 
@@ -92,7 +100,7 @@ def settle(conn: Connection, p: Payment, gateway: Gateway = process) -> None:
         if final:
             outcome(conn, p, "failed", error)
         return
-    rider, driver, fee = split(p["amount"])
+    rider, driver, fee = split(p["amount"], p.get("stop_count", 0))
     conn.execute(
         text("""INSERT INTO journal(payment_id,operation,rider,driver,platform)
         VALUES(:id,'CAPTURE',:rider,:driver,:fee)"""),

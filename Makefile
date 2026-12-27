@@ -183,3 +183,42 @@ quote-load: ## Exercise 240 local road quotes in three concurrency tiers
 admin-check: ## Exercise staff review and reporting inside transactions that roll back
 	$(COMPOSE_ALL) exec -T identity python - < platform/admin_check.py
 	$(COMPOSE_ALL) exec -T trips python - < platform/admin_check.py
+
+.PHONY: backup backup-loop restore-check phase-seven-check
+backup: ## Create a private snapshot of the three application databases
+	bash deploy/recovery.sh backup
+
+backup-loop: ## Run daily local snapshots in the foreground until stopped
+	bash deploy/recovery.sh daily
+
+restore-check: ## Restore a snapshot to isolated PostgreSQL, optionally ARCHIVE=.backups/...
+	bash deploy/recovery.sh drill "$(ARCHIVE)"
+
+phase-seven-check: ## Exercise stops, wallet, bonuses, fraud flags and refund reversal
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) uv run python platform/phase_seven_check.py
+
+.PHONY: release-check production-check
+release-check: ## Check local build inputs, deployed migrations, services and recovery
+	uv lock --check
+	uv run ruff check .
+	uv run ruff format --check .
+	uv run pytest -q
+	$(COMPOSE_ALL) config -q
+	$(COMPOSE_ALL) exec -T identity django-admin migrate --check
+	$(COMPOSE_ALL) exec -T trips django-admin migrate --check
+	$(MAKE) ride-health
+	$(MAKE) reconcile
+	$(MAKE) restore-check
+
+production-check: ## Report deployment warnings for both Django services and fail on any warning
+	@status=0; for service in identity trips; do \
+	  echo "Checking $$service"; \
+	  $(COMPOSE_ALL) exec -T $$service django-admin check --deploy --fail-level WARNING || status=1; \
+	done; exit $$status
+
+.PHONY: https-config-check
+https-config-check: ## Validate opt-in HTTPS settings in separate processes on the built images
+	@for service in identity trips; do \
+	  echo "Checking HTTPS settings for $$service"; \
+	  $(COMPOSE_ALL) exec -T -e RIDEMESH_HTTPS=1 -e RIDEMESH_HSTS_PRELOAD=1 -e ALLOWED_HOSTS=staging.example.invalid $$service django-admin check --deploy --fail-level WARNING || exit 1; \
+	done

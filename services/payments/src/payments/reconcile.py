@@ -23,7 +23,7 @@ LEFT JOIN journal k ON k.payment_id=p.id AND k.operation='REFUND'
 
 def classify(p: dict[str, Any]) -> str:
     amount = p["amount"]
-    posted = split(amount)
+    posted = split(amount, p["stop_count"])
     capture = (p["debit"], p["earned"], p["fee"])
     reversal = (p["credit"], p["reversed"], p["adjustment"])
     empty = (None, None, None)

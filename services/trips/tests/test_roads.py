@@ -20,3 +20,15 @@ def test_road_snapshot() -> None:
 def test_no_road_estimate_for_unknown_points() -> None:
     route = directions({"lat": 17.0, "lon": 78.0}, {"lat": 17.1, "lon": 78.1})
     assert route["meters"] > 0 and route["line"] == [] and route["seconds"] is None
+
+
+def test_ordered_route() -> None:
+    from trips.roads import itinerary
+
+    a = {"lat": 17.3616, "lon": 78.4747}
+    b = {"lat": 17.4239, "lon": 78.4738}
+    c = {"lat": 17.4435, "lon": 78.3772}
+    route = itinerary(a, c, [b])
+    for field in ("seconds", "meters"):
+        assert route[field] == directions(a, b)[field] + directions(b, c)[field]
+    assert route["stops"] == [b]

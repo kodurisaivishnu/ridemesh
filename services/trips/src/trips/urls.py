@@ -4,6 +4,7 @@ import math
 import os
 import re
 import urllib.request
+from datetime import timedelta
 from typing import Any
 from urllib.error import HTTPError
 from uuid import UUID
@@ -14,6 +15,7 @@ from django.core import signing
 from django.db import connection, transaction
 from django.http import HttpRequest, JsonResponse, StreamingHttpResponse
 from django.urls import path
+from django.utils.timezone import now
 from django.views.decorators.cache import never_cache
 from redis.exceptions import RedisError
 from rest_framework import serializers
@@ -53,6 +55,7 @@ class Route(serializers.Serializer[dict[str, Any]]):
     category = serializers.ChoiceField(choices=("STANDARD", "XL"), default="STANDARD")
     pickup = Point()
     destination = Point()
+    stops = serializers.ListField(child=Point(), required=False, max_length=2)
     scheduled_at = serializers.DateTimeField(required=False)
     promo = serializers.ChoiceField(choices=("RIDE20",), required=False, allow_blank=True)
 
@@ -66,6 +69,8 @@ def describe(trip: Trip) -> dict[str, Any]:
             location = None
     return {
         "tracking": location,
+        "stops": trip.stops,
+        "reached": trip.reached,
         "category": trip.category,
         "road": trip_road(trip)
         if trip.status in RESERVED or trip.status in ("REQUESTED", "SCHEDULED")
@@ -102,6 +107,7 @@ def book(rider: UUID, key: str, route: dict[str, Any], quote: Any) -> Response:
     if not created:
         if (
             trip.category != route["category"]
+            or trip.stops != route.get("stops", [])
             or trip.pickup != route["pickup"]
             or trip.destination != route["destination"]
             or trip.promo != route.get("promo", "")
@@ -109,6 +115,25 @@ def book(rider: UUID, key: str, route: dict[str, Any], quote: Any) -> Response:
         ):
             return Response({"detail": "Key already used for another route."}, status=409)
     else:
+        # Review signals only. Never reject or delay a booking based on these rules.
+        if trip.fare_minor >= 100000:
+            trip.risk_reason = "Fare at least INR 1000"
+        elif (
+            Trip.objects.filter(rider_id=rider, created_at__gte=now() - timedelta(minutes=2))
+            .order_by()[4:5]
+            .exists()
+        ):
+            trip.risk_reason = "Five bookings in two minutes"
+        elif (
+            Trip.objects.filter(
+                rider_id=rider, payment_status="REFUNDED", created_at__gte=now() - timedelta(days=1)
+            )
+            .order_by()[2:3]
+            .exists()
+        ):
+            trip.risk_reason = "Three refunded rides booked in 24 hours"
+        if trip.risk_reason:
+            trip.save(update_fields=["risk_reason"])
         payload = {
             "trip_id": str(trip.id),
             "rider_id": str(rider),
@@ -185,10 +210,24 @@ STEPS = {
 
 
 @transaction.atomic
-def advance(driver: UUID, trip_id: UUID, action: str) -> Response:
+def advance(driver: UUID, trip_id: UUID, action: str, body: Any) -> Response:
     trip = Trip.objects.select_for_update().filter(pk=trip_id, driver_id=driver).first()
     if not trip:
         return Response({"detail": "Assignment not found."}, status=404)
+    if action == "stop":
+        index = body.get("index") if isinstance(body, dict) else None
+        if type(index) is not int or not 1 <= index <= len(trip.stops):
+            return Response({"detail": "Invalid stop."}, status=400)
+        if index <= trip.reached:
+            return Response(describe(trip))
+        if trip.status != "IN_PROGRESS" or index != trip.reached + 1:
+            return Response({"detail": "Confirm stops in order during the ride."}, status=409)
+        trip.reached = index
+        trip.save(update_fields=["reached"])
+        notify(trip.rider_id, driver)
+        return Response(describe(trip))
+    if action == "complete" and trip.reached != len(trip.stops):
+        return Response({"detail": "Confirm all stops first."}, status=409)
     before, after, kind = STEPS[action]
     if trip.status == after:
         return Response(describe(trip))
@@ -198,7 +237,12 @@ def advance(driver: UUID, trip_id: UUID, action: str) -> Response:
     trip.save(update_fields=["status"])
     data: dict[str, Any] = {"trip_id": str(trip.pk), "driver_id": str(driver)}
     if action == "complete":
-        data.update(rider_id=str(trip.rider_id), fare_minor=trip.fare_minor, currency=trip.currency)
+        data.update(
+            stop_count=trip.reached,
+            rider_id=str(trip.rider_id),
+            fare_minor=trip.fare_minor,
+            currency=trip.currency,
+        )
     record(trip, kind, data)
     return Response(describe(trip))
 
@@ -255,7 +299,7 @@ def trips(
             return Response(
                 {"count": len(candidates) - busy.count(), "radius_m": positions.RADIUS_M}
             )
-        if action in ("availability", "accept", "decline") or action in STEPS:
+        if action in ("availability", "accept", "decline") or action in STEPS or action == "stop":
             category = approved(token)
             if not category:
                 return Response({"detail": "Driver approval required."}, status=403)
@@ -269,7 +313,7 @@ def trips(
                     return Response(status=204)
                 return Response(describe(decision))
             if trip_id is not None:
-                return advance(rider, trip_id, action)
+                return advance(rider, trip_id, action, request.data)
     except (RedisError, OSError):
         return Response({"detail": "Driver service unavailable."}, status=503)
     if trip_id is not None:
@@ -289,8 +333,9 @@ def trips(
     form = Route(data=request.data)
     form.is_valid(raise_exception=True)
     route = form.validated_data
-    if route["pickup"] == route["destination"]:
-        return Response({"detail": "Choose two different places."}, status=400)
+    itinerary = [route["pickup"], *route.get("stops", []), route["destination"]]
+    if len({(p["lat"], p["lon"]) for p in itinerary}) != len(itinerary):
+        return Response({"detail": "Use a different location for each stop."}, status=400)
     if action == "quote":
         return Response(pricing.quote(rider, route))
     try:
@@ -322,7 +367,7 @@ urlpatterns = [
     path("trips/nearby", trips, {"action": "nearby"}),
     *[
         path(f"trips/<uuid:trip_id>/{step}", trips, {"action": step})
-        for step in (*STEPS, "accept", "decline", "review", "support", "share", "revoke")
+        for step in (*STEPS, "stop", "accept", "decline", "review", "support", "share", "revoke")
     ],
     path("healthz", health),
 ]

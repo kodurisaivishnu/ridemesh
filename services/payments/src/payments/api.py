@@ -7,10 +7,10 @@ from uuid import UUID
 
 import jwt
 from flask import Flask, Response, g, jsonify, request
-from sqlalchemy import text
+from sqlalchemy import Connection, text
 
 from .db import engine
-from .settlement import refund, split
+from .settlement import incentive, refund, split
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 4096
@@ -52,7 +52,7 @@ def error(detail: str, code: int) -> Response:
 
 
 def receipt(p: dict[str, Any]) -> dict[str, Any]:
-    _, driver, fee = split(p["amount"])
+    _, driver, fee = split(p["amount"], p["stop_count"])
     return {
         "trip_id": p["trip_id"],
         "payment_id": p["id"],
@@ -60,6 +60,7 @@ def receipt(p: dict[str, Any]) -> dict[str, Any]:
         "fare_minor": p["amount"],
         "currency": "INR",
         "driver_minor": driver,
+        "bonus_minor": incentive(p["amount"], p["stop_count"]),
         "fee_minor": fee,
         "attempts": p["attempts"],
         "error_code": p["error_code"],
@@ -93,6 +94,8 @@ def overview() -> Response:
                 text("""SELECT
             coalesce(sum(driver) FILTER(WHERE operation='CAPTURE'),0) AS earned,
             coalesce(-sum(driver) FILTER(WHERE operation='REFUND'),0) AS reversed,
+            coalesce(sum(CASE WHEN operation='CAPTURE' THEN 1 ELSE -1 END *
+            least((p.amount+2)/5,1000*p.stop_count)),0) AS bonuses,
             coalesce(sum(driver),0) AS net
             FROM journal j JOIN payments p ON p.id=j.payment_id WHERE p.driver_id=:user"""),
                 args,
@@ -100,7 +103,10 @@ def overview() -> Response:
             .mappings()
             .one()
         )
-    return jsonify(rides=rides, earnings=earnings, totals={k: int(v) for k, v in totals.items()})
+        wallet = wallet_overview(conn)
+    return jsonify(
+        wallet=wallet, rides=rides, earnings=earnings, totals={k: int(v) for k, v in totals.items()}
+    )
 
 
 @app.get("/payments/<uuid:trip>")
@@ -152,3 +158,41 @@ def change(trip: UUID, operation: str) -> Response:
             .one()
         )
         return jsonify(receipt(dict(row)))
+
+
+def wallet_overview(conn: Connection) -> dict[str, Any]:
+    """One snapshot for the lifetime balance and latest 100 wallet movements."""
+    rows = (
+        conn.execute(
+            text("""
+        SELECT *,sum(amount) OVER () AS balance FROM (
+            SELECT j.posted_at,j.rider AS amount,j.operation,p.trip_id
+            FROM journal j JOIN payments p ON j.payment_id=p.id WHERE p.rider_id=:user
+            UNION ALL
+            SELECT posted_at,amount,'TOP_UP',NULL FROM wallet_credits WHERE rider_id=:user
+        ) movements ORDER BY posted_at DESC LIMIT 100
+    """),
+            {"user": g.user},
+        )
+        .mappings()
+        .all()
+    )
+    return {
+        "balance_minor": int(rows[0]["balance"]) if rows else 0,
+        "transactions": [{k: v for k, v in row.items() if k != "balance"} for row in rows],
+    }
+
+
+@app.post("/payments/wallet/top-up")
+def top_up() -> Response:
+    try:
+        key = UUID(request.headers.get("Idempotency-Key", ""))
+    except ValueError:
+        return error("Supply a UUID Idempotency-Key.", 400)
+    with engine().begin() as conn:
+        conn.execute(
+            text("""INSERT INTO wallet_credits(rider_id,request_id,amount)
+            VALUES(:user,:key,50000) ON CONFLICT DO NOTHING"""),
+            {"user": g.user, "key": key},
+        )
+        return jsonify(wallet_overview(conn))

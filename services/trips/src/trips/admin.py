@@ -24,8 +24,37 @@ class InspectOnly(admin.ModelAdmin):  # type: ignore[type-arg]
 
 @admin.register(Trip)
 class TripAdmin(InspectOnly):
-    list_display = ("id", "rider_id", "driver_id", "created_at", "matched_at", "status")
-    list_filter = ("category", "status", "payment_status", "created_at")
+    list_display = (
+        "id",
+        "rider_id",
+        "driver_id",
+        "created_at",
+        "status",
+        "risk_reason",
+        "risk_reviewed",
+    )
+    actions = ("review_flags",)
+
+    def has_review_permission(self, request: HttpRequest) -> bool:
+        return admin.ModelAdmin.has_change_permission(self, request)
+
+    @admin.action(permissions=["review"], description="Mark selected risk flags reviewed")
+    def review_flags(self, request: HttpRequest, queryset: Any) -> None:
+        changed = 0
+        for trip in queryset.exclude(risk_reason="").filter(risk_reviewed=False):
+            if Trip.objects.filter(pk=trip.pk, risk_reviewed=False).update(risk_reviewed=True):
+                self.log_change(request, trip, "Reviewed risk flag")
+                changed += 1
+        self.message_user(request, f"Reviewed {changed} flagged rides.")
+
+    list_filter = (
+        "risk_reason",
+        "risk_reviewed",
+        "category",
+        "status",
+        "payment_status",
+        "created_at",
+    )
     exclude = ("share_key",)
     change_list_template = "admin/analytics.html"
 

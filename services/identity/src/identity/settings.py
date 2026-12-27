@@ -72,3 +72,19 @@ SESSION_COOKIE_NAME = "identity_session"
 SESSION_COOKIE_PATH = "/identity/admin/"
 CSRF_COOKIE_NAME = "identity_csrf"
 CSRF_COOKIE_PATH = "/identity/admin/"
+
+# Only enable on a TLS-serving deployment. The local gateway uses loopback HTTP.
+if os.getenv("RIDEMESH_HTTPS") == "1":
+    if not os.getenv("ALLOWED_HOSTS") or any(
+        not host.strip() or "*" in host for host in ALLOWED_HOSTS
+    ):
+        raise ValueError("Set explicit ALLOWED_HOSTS for HTTPS deployments")
+    SECURE_SSL_REDIRECT = True
+    SECURE_HSTS_SECONDS = 3600
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    # Reserved for domains whose entire subdomain tree is HTTPS-only.
+    if os.getenv("RIDEMESH_HSTS_PRELOAD") == "1":
+        SECURE_HSTS_SECONDS = 31536000
+        SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+        SECURE_HSTS_PRELOAD = True

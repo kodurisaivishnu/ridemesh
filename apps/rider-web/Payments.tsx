@@ -6,6 +6,7 @@ type Receipt = {
   status: "CAPTURED" | "REFUNDED" | "PENDING" | "FAILED";
   fare_minor: number;
   driver_minor: number;
+  bonus_minor: number;
   fee_minor: number;
   attempts: number;
   captured_at: string | null;
@@ -15,7 +16,16 @@ type Receipt = {
 export type Summary = {
   rides: Receipt[];
   earnings: Receipt[];
-  totals: { earned: number; reversed: number; net: number };
+  wallet: {
+    balance_minor: number;
+    transactions: {
+      operation: string;
+      amount: number;
+      posted_at: string;
+      trip_id: string | null;
+    }[];
+  };
+  totals: { bonuses: number; earned: number; reversed: number; net: number };
 };
 const money = (amount: number) => "₹" + (amount / 100).toFixed(2);
 const status = {
@@ -41,6 +51,9 @@ export function PaymentCard({
     ["Status", status[item.status]],
     ["Fare", money(item.fare_minor)],
     ["Driver share", money(item.driver_minor)],
+    ...(item.bonus_minor
+      ? [["Included stop bonus", money(item.bonus_minor)]]
+      : []),
     ["Platform fee", money(item.fee_minor)],
     ...(item.captured_at ? [["Captured", item.captured_at]] : []),
     ...(item.refunded_at
@@ -134,11 +147,51 @@ export function Earnings({ summary }: { summary: Summary }) {
       <h2>{money(summary.totals.net)}</h2>
       <p>
         Earned {money(summary.totals.earned)} · Reversed{" "}
-        {money(summary.totals.reversed)}
+        {money(summary.totals.reversed)} · Net bonuses{" "}
+        {money(summary.totals.bonuses)}
       </p>
       {summary.earnings.map((item) => (
         <PaymentCard key={item.payment_id} item={item} busy={false} />
       ))}
     </div>
+  );
+}
+
+export function Wallet({
+  wallet,
+  busy,
+  add,
+}: {
+  wallet: Summary["wallet"];
+  busy: boolean;
+  add: () => void;
+}) {
+  return (
+    <details className="wallet">
+      <summary>Demo wallet · {money(wallet.balance_minor)}</summary>
+      <p>
+        Fares debit this balance automatically. A negative balance is allowed.
+        No real payments.
+      </p>
+      <button className="link" disabled={busy} onClick={add}>
+        Add ₹500 demo credit
+      </button>
+      <p>Latest transactions · up to 100</p>
+      {wallet.transactions.map((row, i) => (
+        <div key={i}>
+          <span>
+            {row.operation === "TOP_UP"
+              ? "Demo credit"
+              : row.operation === "REFUND"
+                ? "Refund"
+                : "Ride fare"}{" "}
+            {row.trip_id?.slice(0, 8)}
+            <br />
+            <small>{new Date(row.posted_at).toLocaleString()}</small>
+          </span>
+          <b>{money(row.amount)}</b>
+        </div>
+      ))}
+    </details>
   );
 }

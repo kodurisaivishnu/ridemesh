@@ -35,3 +35,5 @@ OFFERED is a temporary reservation in PostgreSQL. The browser receives a refresh
 Scheduled rides publish `trip.requested` at booking. Optional `scheduled_at` is the UTC search start and `promo` records the demo code. The fare is already discounted. Dispatch uses its stored trip and waits until the scheduled time before offering it. Replays cannot reset the window.
 
 The current trip.requested payload includes category (STANDARD or XL). Older events default to STANDARD. Dispatch reads category from the committed trip.
+
+Multi-stop bookings include ordered intermediate coordinates in `trip.requested.data.stops`. A completed ride carries only the confirmed `stop_count` for settlement. Payments treats older events without this field as zero stops. Confirmation uses the Trips API and live notifications.

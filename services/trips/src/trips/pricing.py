@@ -12,7 +12,7 @@ from rest_framework.exceptions import ValidationError
 
 from . import positions
 from .models import RESERVED, Trip
-from .roads import directions
+from .roads import itinerary
 from .tariff import discount, tariff
 
 SALT = "ridemesh.trip.quote.v1"
@@ -29,7 +29,7 @@ def check_time(route: dict[str, Any]) -> None:
 def quote(rider: UUID, route: dict[str, Any]) -> dict[str, Any]:
     check_time(route)
     pickup = route["pickup"]
-    road = directions(pickup, route["destination"])
+    road = itinerary(pickup, route["destination"], route.get("stops", []))
     meters = road["meters"]
     category = route.get("category", "STANDARD")
     waiting = Trip.objects.filter(

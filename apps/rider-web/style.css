@@ -402,3 +402,37 @@ main {
 .map-wrap a {
   color: #126649;
 }
+.stop-row,
+.wallet > div {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+}
+.stop-row label {
+  flex: 1;
+  min-width: 0;
+}
+.add-stop {
+  margin-bottom: 18px;
+}
+.wallet {
+  background: #e8f4ed;
+  border: 1px solid #cee4d7;
+  border-radius: 14px;
+  margin: 18px 0;
+  padding: 16px;
+  color: #124936;
+}
+.wallet p,
+.wallet > div {
+  font-size: 14px;
+}
+.wallet > div {
+  border-top: 1px solid #c5dece;
+  padding: 12px 0;
+}
+.wallet small {
+  font-size: 11px;
+  letter-spacing: 0;
+}
