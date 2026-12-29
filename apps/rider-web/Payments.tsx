@@ -17,6 +17,7 @@ export type Summary = {
   rides: Receipt[];
   earnings: Receipt[];
   wallet: {
+    rewards_minor: number;
     balance_minor: number;
     transactions: {
       operation: string;
@@ -170,8 +171,9 @@ export function Wallet({
     <details className="wallet">
       <summary>Demo wallet · {money(wallet.balance_minor)}</summary>
       <p>
-        Fares debit this balance automatically. A negative balance is allowed.
-        No real payments.
+        ₹5 cashback per paid ride · {money(wallet.rewards_minor)} net rewards
+        included. Refunds reverse cashback. <br /> Fares debit this balance
+        automatically. A negative balance is allowed. No real payments.
       </p>
       <button className="link" disabled={busy} onClick={add}>
         Add ₹500 demo credit
@@ -180,11 +182,15 @@ export function Wallet({
       {wallet.transactions.map((row, i) => (
         <div key={i}>
           <span>
-            {row.operation === "TOP_UP"
-              ? "Demo credit"
-              : row.operation === "REFUND"
-                ? "Refund"
-                : "Ride fare"}{" "}
+            {row.operation === "REWARD"
+              ? "Ride cashback"
+              : row.operation === "REVERSAL"
+                ? "Cashback reversal"
+                : row.operation === "TOP_UP"
+                  ? "Demo credit"
+                  : row.operation === "REFUND"
+                    ? "Refund"
+                    : "Ride fare"}{" "}
             {row.trip_id?.slice(0, 8)}
             <br />
             <small>{new Date(row.posted_at).toLocaleString()}</small>

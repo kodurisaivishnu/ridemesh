@@ -24,8 +24,10 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from . import care, dispatch, planning, positions, pricing
+from .demand import demand
 from .events import record
 from .live import notify
+from .messaging import messages
 from .models import ACTIVE, RESERVED, Trip
 from .roads import trip_road
 from .sharing import manage_share, shared
@@ -53,9 +55,11 @@ class Nearby(Point):
 
 class Route(serializers.Serializer[dict[str, Any]]):
     category = serializers.ChoiceField(choices=("STANDARD", "XL"), default="STANDARD")
+    pool = serializers.BooleanField(required=False)
     pickup = Point()
     destination = Point()
     stops = serializers.ListField(child=Point(), required=False, max_length=2)
+    repeat_count = serializers.IntegerField(min_value=1, max_value=4, required=False)
     scheduled_at = serializers.DateTimeField(required=False)
     promo = serializers.ChoiceField(choices=("RIDE20",), required=False, allow_blank=True)
 
@@ -69,6 +73,11 @@ def describe(trip: Trip) -> dict[str, Any]:
             location = None
     return {
         "tracking": location,
+        "pool": trip.pool,
+        "paired": bool(trip.peer),
+        "chat_match": trip.matched_at.isoformat()
+        if not trip.pool and trip.status in ACTIVE and trip.matched_at
+        else None,
         "stops": trip.stops,
         "reached": trip.reached,
         "category": trip.category,
@@ -76,6 +85,9 @@ def describe(trip: Trip) -> dict[str, Any]:
         if trip.status in RESERVED or trip.status in ("REQUESTED", "SCHEDULED")
         else None,
         "scheduled_at": trip.scheduled_at,
+        "series_id": trip.series_id,
+        "series_index": trip.series_index,
+        "repeat_count": trip.repeat_count,
         "promo": trip.promo,
         "payment_status": trip.payment_status
         or ("PENDING" if trip.status == "COMPLETED" else None),
@@ -106,11 +118,13 @@ def book(rider: UUID, key: str, route: dict[str, Any], quote: Any) -> Response:
     )
     if not created:
         if (
-            trip.category != route["category"]
+            trip.pool != route.get("pool", False)
+            or trip.category != route["category"]
             or trip.stops != route.get("stops", [])
             or trip.pickup != route["pickup"]
             or trip.destination != route["destination"]
             or trip.promo != route.get("promo", "")
+            or trip.repeat_count != route.get("repeat_count", 1)
             or trip.scheduled_at != route.get("scheduled_at")
         ):
             return Response({"detail": "Key already used for another route."}, status=409)
@@ -134,6 +148,9 @@ def book(rider: UUID, key: str, route: dict[str, Any], quote: Any) -> Response:
             trip.risk_reason = "Three refunded rides booked in 24 hours"
         if trip.risk_reason:
             trip.save(update_fields=["risk_reason"])
+        if trip.repeat_count > 1:
+            trip.series_id = trip.id
+            trip.save(update_fields=["series_id"])
         payload = {
             "trip_id": str(trip.id),
             "rider_id": str(rider),
@@ -142,12 +159,53 @@ def book(rider: UUID, key: str, route: dict[str, Any], quote: Any) -> Response:
             "currency": trip.currency,
         }
         record(trip, "trip.requested", payload)
+        for index in range(2, trip.repeat_count + 1):
+            occurrence = {
+                **route,
+                "scheduled_at": route["scheduled_at"] + timedelta(weeks=index - 1),
+            }
+            child = Trip.objects.create(
+                **occurrence,
+                rider_id=rider,
+                request_key=f"weekly:{trip.id}:{index}",
+                series_id=trip.id,
+                series_index=index,
+                status="SCHEDULED",
+                pickup_cell=trip.pickup_cell,
+                fare_minor=trip.fare_minor,
+                currency=trip.currency,
+                risk_reason=trip.risk_reason,
+            )
+            record(
+                child,
+                "trip.requested",
+                {**payload, **pricing.signed_route(occurrence), "trip_id": str(child.id)},
+            )
     return Response(describe(trip), status=202)
 
 
 @transaction.atomic
+def cancel_series(rider: UUID, series_id: UUID) -> Response:
+    rides = Trip.objects.filter(series_id=series_id, rider_id=rider)
+    if not rides.exists():
+        return Response({"detail": "Series not found."}, status=404)
+    pending = list(rides.select_for_update().filter(status="SCHEDULED").order_by("pk"))
+    for ride in pending:
+        ride.status = "CANCELLED"
+        ride.save(update_fields=["status"])
+        record(ride, "trip.cancelled", {"trip_id": str(ride.pk), "cancelled_by": "rider"})
+    return Response({"cancelled": len(pending)})
+
+
+@transaction.atomic
 def cancel(rider: UUID, trip_id: UUID) -> Response:
-    trip = Trip.objects.select_for_update().filter(pk=trip_id, rider_id=rider).first()
+    requested = Trip.objects.filter(pk=trip_id, rider_id=rider).first()
+    if not requested:
+        return Response({"detail": "Trip not found."}, status=404)
+    leader_id = requested.peer if requested.pool_guest else trip_id
+    trip = Trip.objects.select_for_update().filter(pk=leader_id).first()
+    if trip and trip.pool_guest:
+        return Response({"detail": "Pool just matched. Retry cancellation."}, status=409)
     if not trip:
         return Response({"detail": "Trip not found."}, status=404)
     if trip.status in ("SCHEDULED", "REQUESTED", "OFFERED", "MATCHED", "DRIVER_ARRIVING"):
@@ -157,7 +215,8 @@ def cancel(rider: UUID, trip_id: UUID) -> Response:
         record(trip, "trip.cancelled", {"trip_id": str(trip.id), "cancelled_by": "rider"})
     elif trip.status != "CANCELLED":
         return Response({"detail": "Trip cannot be cancelled."}, status=409)
-    return Response(describe(trip))
+    requested.refresh_from_db()
+    return Response(describe(requested))
 
 
 class Availability(serializers.Serializer[dict[str, Any]]):
@@ -191,7 +250,7 @@ def availability(request: Request, driver: UUID, category: str) -> Response:
             return Response({"detail": "Choose a position."}, status=400)
         if not positions.update(driver, point, data["timestamp"], category):
             return Response({"detail": "Position expired or out of order."}, status=409)
-    current = Trip.objects.filter(driver_id=driver, status__in=RESERVED).first()
+    current = Trip.objects.filter(driver_id=driver, pool_guest=False, status__in=RESERVED).first()
     if request.method == "POST" and current and current.status in ACTIVE:
         notify(current.rider_id)
     return Response(
@@ -211,7 +270,11 @@ STEPS = {
 
 @transaction.atomic
 def advance(driver: UUID, trip_id: UUID, action: str, body: Any) -> Response:
-    trip = Trip.objects.select_for_update().filter(pk=trip_id, driver_id=driver).first()
+    trip = (
+        Trip.objects.select_for_update()
+        .filter(pk=trip_id, driver_id=driver, pool_guest=False)
+        .first()
+    )
     if not trip:
         return Response({"detail": "Assignment not found."}, status=404)
     if action == "stop":
@@ -269,9 +332,22 @@ def trips(
         return Response(
             {"detail": "Sign in again."}, status=401, headers={"WWW-Authenticate": "Bearer"}
         )
+    if action == "messages" and trip_id:
+        return messages(request, rider, trip_id)
+    if action == "reservations":
+        if request.method != "GET":
+            return Response(status=405, headers={"Allow": "GET"})
+        return Response(
+            [
+                describe(t)
+                for t in Trip.objects.filter(rider_id=rider, status="SCHEDULED").order_by(
+                    "scheduled_at"
+                )
+            ]
+        )
     if action == "places":
         return planning.places(request, rider)
-    if action in ("export", "performance"):
+    if action in ("export", "performance", "demand"):
         if request.method != "GET":
             return Response(status=405)
         if action == "export":
@@ -281,7 +357,7 @@ def trips(
                 return Response({"detail": "Driver approval required."}, status=403)
         except OSError:
             return Response({"detail": "Identity unavailable."}, status=503)
-        return planning.performance(rider)
+        return demand() if action == "demand" else planning.performance(rider)
     if action and action != "availability" and request.method != "POST":
         return Response(status=405)
     if trip_id and action in ("share", "revoke"):
@@ -295,7 +371,9 @@ def trips(
             candidates = set(
                 positions.nearby(point.validated_data, point.validated_data["category"])
             ) - {rider}
-            busy = Trip.objects.filter(status__in=RESERVED, driver_id__in=candidates)
+            busy = Trip.objects.filter(
+                pool_guest=False, status__in=RESERVED, driver_id__in=candidates
+            )
             return Response(
                 {"count": len(candidates) - busy.count(), "radius_m": positions.RADIUS_M}
             )
@@ -319,6 +397,8 @@ def trips(
     if trip_id is not None:
         if request.method != "POST":
             return Response(status=405, headers={"Allow": "POST"})
+        if action == "cancel-series":
+            return cancel_series(rider, trip_id)
         return cancel(rider, trip_id)
     if request.method == "GET":
         recent = (
@@ -333,6 +413,16 @@ def trips(
     form = Route(data=request.data)
     form.is_valid(raise_exception=True)
     route = form.validated_data
+    if route.get("pool") and (
+        route["category"] != "STANDARD"
+        or route.get("stops")
+        or route.get("scheduled_at")
+        or route.get("promo")
+    ):
+        return Response(
+            {"detail": "Pool requires a direct, immediate Standard ride without a promotion."},
+            status=400,
+        )
     itinerary = [route["pickup"], *route.get("stops", []), route["destination"]]
     if len({(p["lat"], p["lon"]) for p in itinerary}) != len(itinerary):
         return Response({"detail": "Use a different location for each stop."}, status=400)
@@ -356,11 +446,14 @@ def health(request: HttpRequest) -> JsonResponse:
 urlpatterns = [
     path("trips/admin/", admin.site.urls),
     path("trips", trips),
+    path("trips/<uuid:trip_id>/messages", trips, {"action": "messages"}),
     path("trips/shared", shared),
     *[
         path(f"trips/{name}", trips, {"action": name})
-        for name in ("places", "export", "performance")
+        for name in ("places", "export", "performance", "demand")
     ],
+    path("trips/reservations", trips, {"action": "reservations"}),
+    path("trips/<uuid:trip_id>/cancel-series", trips, {"action": "cancel-series"}),
     path("trips/<uuid:trip_id>/cancel", trips),
     path("trips/availability", trips, {"action": "availability"}),
     path("trips/quote", trips, {"action": "quote"}),

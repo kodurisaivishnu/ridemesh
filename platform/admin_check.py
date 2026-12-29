@@ -44,7 +44,11 @@ def main() -> None:
         else:
             path = "/trips/admin/trips/trip/"
             view = client.get(path, {"category__exact": "XL"})
-            if view.status_code != 200 or b"Gross fares" not in view.content:
+            if (
+                view.status_code != 200
+                or b"Gross fares" not in view.content
+                or b"Mean time to match" not in view.content
+            ):
                 raise RuntimeError("Missing analytics")
             model = apps.get_model("trips", "Trip")
             row = model.objects.create(

@@ -1,0 +1,81 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Disposable private RideMesh preview from a reviewed source archive
+Parameters:
+  Image:
+    Type: AWS::EC2::Image::Id
+    Description: Prepared Linux x86_64 image with RideMesh build tools and SSM
+  Subnet:
+    Type: AWS::EC2::Subnet::Id
+  Vpc:
+    Type: AWS::EC2::VPC::Id
+  Profile:
+    Type: String
+    Description: Existing instance profile for SSM, archive read and stack signal
+  Bucket:
+    Type: String
+    AllowedPattern: '[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]'
+  Digest:
+    Type: String
+    AllowedPattern: '[a-f0-9]{64}'
+Resources:
+  PrivateGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: No inbound access, use Session Manager
+      VpcId: {Ref: Vpc}
+  Launch:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        MetadataOptions:
+          HttpTokens: required
+          HttpPutResponseHopLimit: 1
+        IamInstanceProfile:
+          Name: {Ref: Profile}
+        ImageId: {Ref: Image}
+        InstanceType: m6i.xlarge
+        NetworkInterfaces:
+          - AssociatePublicIpAddress: false
+            DeviceIndex: 0
+            Groups: [{Ref: PrivateGroup}]
+            SubnetId: {Ref: Subnet}
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs:
+              Encrypted: true
+              DeleteOnTermination: true
+              VolumeSize: 60
+              VolumeType: gp3
+        UserData:
+          Fn::Base64:
+            Fn::Sub: |
+              #!/bin/bash
+              set -euo pipefail
+              umask 077
+              export AWS_DEFAULT_REGION='${AWS::Region}'
+              signal() {
+                aws cloudformation signal-resource --stack-name '${AWS::StackId}' --logical-resource-id Preview --unique-id bootstrap --status "$1"
+              }
+              trap 'signal FAILURE' ERR
+              mkdir -p /opt/ridemesh
+              chmod 700 /opt/ridemesh
+              umask 022
+              cd /opt/ridemesh
+              aws s3 cp 's3://${Bucket}/preview/${Digest}.tar.gz' /opt/source.tar.gz
+              echo '${Digest}  /opt/source.tar.gz' | sha256sum -c -
+              tar -xzf /opt/source.tar.gz
+              systemctl enable --now docker
+              make deploy-local
+              signal SUCCESS
+  Preview:
+    Type: AWS::EC2::Instance
+    CreationPolicy:
+      ResourceSignal:
+        Timeout: PT30M
+    Properties:
+      LaunchTemplate:
+        LaunchTemplateId: {Ref: Launch}
+        Version: {Fn::GetAtt: [Launch, LatestVersionNumber]}
+Outputs:
+  Instance:
+    Value: {Ref: Preview}

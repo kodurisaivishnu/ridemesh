@@ -1,0 +1,70 @@
+name: RideMesh checks and image delivery
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Provision the staging registry and publish tested images
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.0'
+      - run: uv sync --locked
+      - run: uv run ruff check . && uv run ruff format --check .
+      - run: uv run pre-commit run mypy --all-files
+      - run: uvx cfn-lint deploy/staging.yaml deploy/runtime.yaml
+      - run: bash deploy/package-preview.sh > "$RUNNER_TEMP/preview.tar.gz"
+      - run: make deploy-local
+      - run: make phase-nine-check phase-seven-check admin-check chat-check pool-check && make reconcile
+      - run: make https-config-check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rider-web
+          path: apps/rider-web/dist/
+          if-no-files-found: error
+      - name: Package tested containers
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+        run: docker save ridemesh/{identity,trips,payments}:dev ridemesh/web:local | gzip > images.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+        with:
+          name: images
+          path: images.tar.gz
+          retention-days: 1
+
+  publish:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: images
+      - run: docker load -i images.tar.gz
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.STAGING_ROLE_ARN }}
+          aws-region: ${{ vars.STAGING_REGION }}
+      - run: bash deploy/publish.sh

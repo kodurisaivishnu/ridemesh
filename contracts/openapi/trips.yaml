@@ -1,10 +1,78 @@
 openapi: 3.0.3
-info: {title: RideMesh Trips, version: 1.5.0}
+info: {title: RideMesh Trips, version: 1.7.0}
 servers:
   - url: http://localhost:8080
 security:
   - bearer: []
 paths:
+  /trips/demand:
+    get:
+      summary: Pickup requests and thirty-minute forecast for approved drivers
+      responses:
+        '200':
+          description: Aggregate counts at the five public demo landmarks
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [as_of, history_days, zones]
+                properties:
+                  as_of: {type: string, format: date-time}
+                  history_days: {type: integer, minimum: 0, maximum: 7}
+                  zones:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, recent, forecast]
+                      properties:
+                        name: {type: string}
+                        recent: {type: integer, minimum: 0}
+                        forecast: {type: number, minimum: 0}
+        '401': {description: Invalid token}
+        '403': {description: Driver approval required}
+        '503': {description: Identity unavailable}
+  /trips/{trip_id}/messages:
+    parameters:
+      - {name: trip_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - name: Trip-Match
+        in: header
+        required: true
+        description: Copy chat_match verbatim from the current trip or assignment.
+        schema: {type: string}
+    get:
+      summary: Latest 50 messages in chronological order for this active assignment
+      responses:
+        '200':
+          description: Current conversation
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 50
+                items: {$ref: '#/components/schemas/TripMessage'}
+        '401': {description: Invalid token}
+        '404': {description: Conversation unavailable}
+        '409': {description: Missing or stale assignment}
+    post:
+      summary: Send a message as the current driver or rider
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '201': {$ref: '#/components/responses/Message'}
+        '200': {$ref: '#/components/responses/Message'}
+        '400': {description: Invalid text or request UUID}
+        '401': {description: Invalid token}
+        '404': {description: Conversation unavailable}
+        '409': {description: Assignment changed or key reused for another message}
   /trips/{trip_id}/stop:
     post:
       summary: Assigned driver confirms a one-based intermediate stop during the ride
@@ -250,6 +318,37 @@ paths:
         '400': {description: Invalid route or key}
         '401': {description: Missing or invalid token}
         '409': {description: Key already used for another route or invalid or expired quote}
+  /trips/reservations:
+    get:
+      operationId: listReservations
+      responses:
+        '200':
+          description: Scheduled rides belonging to this rider in chronological order
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Trip'}
+        '401': {description: Authentication required}
+  /trips/{trip_id}/cancel-series:
+    post:
+      operationId: cancelSeries
+      parameters:
+        - in: path
+          name: trip_id
+          required: true
+          description: Series ID returned by the first booking
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Number of scheduled rides cancelled by this request
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cancelled: {type: integer, minimum: 0}
+        '404': {description: Series unavailable}
   /trips/{trip_id}/cancel:
     post:
       operationId: cancelTrip
@@ -429,6 +528,11 @@ components:
   securitySchemes:
     bearer: {type: http, scheme: bearer, bearerFormat: JWT}
   responses:
+    Message:
+      description: Created message or original result on retry
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/TripMessage'}
     Places:
       description: Saved slots for this rider
       content:
@@ -526,6 +630,11 @@ components:
           properties:
             category: {type: string, enum: [STANDARD, XL], default: STANDARD}
             stops: {$ref: '#/components/schemas/Stops'}
+            pool:
+              type: boolean
+              default: false
+              description: Request one seat on a direct immediate Standard ride without a promotion.
+            repeat_count: {type: integer, minimum: 1, maximum: 4, default: 1, description: Total weekly rides. All starts must fall within 30 days. Fare is per ride.}
             scheduled_at: {type: string, format: date-time, description: Future search start within 30 days}
             promo: {type: string, enum: [RIDE20, '']}
     Route:
@@ -535,6 +644,14 @@ components:
       properties:
         pickup: {$ref: '#/components/schemas/Point'}
         destination: {$ref: '#/components/schemas/Point'}
+    TripMessage:
+      type: object
+      required: [id, mine, text, sent_at]
+      properties:
+        id: {type: integer}
+        mine: {type: boolean}
+        text: {type: string, maxLength: 500}
+        sent_at: {type: string, format: date-time}
     Trip:
       allOf:
         - {$ref: '#/components/schemas/Feedback'}
@@ -545,6 +662,9 @@ components:
             trip_id: {type: string, format: uuid}
             fare_minor: {type: integer, example: 22000}
             currency: {type: string, example: INR}
+            series_id: {type: string, format: uuid, nullable: true}
+            series_index: {type: integer, minimum: 1, maximum: 4}
+            repeat_count: {type: integer, minimum: 1, maximum: 4}
             scheduled_at: {type: string, format: date-time, nullable: true}
             promo: {type: string, enum: [RIDE20, '']}
             category: {type: string, enum: [STANDARD, XL]}
@@ -554,6 +674,9 @@ components:
                 - {type: object, nullable: true, enum: [null]}
             stops: {$ref: '#/components/schemas/Stops'}
             reached: {type: integer, minimum: 0, maximum: 2}
+            pool: {type: boolean, description: Fare is for one seat if true}
+            paired: {type: boolean, description: Two seats have been linked}
+            chat_match: {type: string, nullable: true}
             payment_status: {type: string, nullable: true, enum: [PENDING, FAILED, CAPTURED, REFUNDED, null]}
             status: {type: string, enum: [SCHEDULED, REQUESTED, OFFERED, MATCHED, DRIVER_ARRIVING, IN_PROGRESS, CANCELLED, COMPLETED]}
             offer_until: {type: string, format: date-time, nullable: true}

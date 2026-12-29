@@ -12,6 +12,20 @@ RESERVED = ("OFFERED", *ACTIVE)
 
 
 class Trip(models.Model):
+    series_id: models.UUIDField[uuid.UUID | None, uuid.UUID | None] = models.UUIDField(
+        null=True, db_index=True
+    )
+    repeat_count: models.PositiveSmallIntegerField[int, int] = models.PositiveSmallIntegerField(
+        default=1
+    )
+    series_index: models.PositiveSmallIntegerField[int, int] = models.PositiveSmallIntegerField(
+        default=1
+    )
+    pool: models.BooleanField[bool, bool] = models.BooleanField(default=False)
+    peer: models.UUIDField[uuid.UUID | None, uuid.UUID | None] = models.UUIDField(
+        null=True, unique=True
+    )
+    pool_guest: models.BooleanField[bool, bool] = models.BooleanField(default=False)
     stops = models.JSONField(default=list)
     reached: models.PositiveSmallIntegerField[int, int] = models.PositiveSmallIntegerField(
         default=0
@@ -64,7 +78,7 @@ class Trip(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["driver_id"],
-                condition=models.Q(status__in=RESERVED),
+                condition=models.Q(status__in=RESERVED, pool_guest=False),
                 name="one_active_trip_per_driver",
             ),
             models.UniqueConstraint(fields=["rider_id", "request_key"], name="rider_request"),
@@ -156,4 +170,19 @@ class SavedPlace(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["rider_id", "slot"], name="rider_place_slot")
+        ]
+
+
+class TripMessage(models.Model):
+    trip: models.ForeignKey[Trip, Trip] = models.ForeignKey(Trip, on_delete=models.CASCADE)
+    sender: models.UUIDField[uuid.UUID, uuid.UUID] = models.UUIDField()
+    request_id: models.UUIDField[uuid.UUID, uuid.UUID] = models.UUIDField()
+    body: models.CharField[str, str] = models.CharField(max_length=500)
+    sent_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["trip", "sender", "request_id"], name="unique_trip_message"
+            )
         ]

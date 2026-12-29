@@ -436,3 +436,111 @@ main {
   font-size: 11px;
   letter-spacing: 0;
 }
+.trip-chat {
+  background: #f5f9f6;
+  border: 1px solid #c7dcd1;
+  border-radius: 16px;
+  padding: 16px;
+  margin: 16px 0;
+}
+.trip-chat h3 {
+  margin: 0;
+}
+.trip-chat p {
+  font-size: 13px;
+  margin: 6px 0 12px;
+}
+.trip-chat [role="log"] {
+  max-height: 210px;
+  overflow-y: auto;
+}
+.trip-chat [role="log"] > div {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin: 6px 0;
+  max-width: 85%;
+  font-size: 14px;
+  width: fit-content;
+}
+.trip-chat [role="log"] b {
+  display: block;
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+.trip-chat .outgoing {
+  margin-left: auto !important;
+  background: #124e40;
+  color: white;
+}
+.trip-chat .incoming {
+  background: #e0ebe6;
+}
+.trip-chat form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.trip-chat input,
+.trip-chat .primary {
+  margin: 0;
+  padding: 11px;
+  min-width: 0;
+}
+.trip-chat .primary {
+  width: auto;
+  padding-inline: 16px;
+}
+.pool-choice,
+.demand {
+  padding: 14px 16px;
+  background: #eff7f1;
+  border: 1px solid #c2d9cd;
+  border-radius: 14px;
+  margin: 16px 0;
+}
+.pool-choice label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  cursor: pointer;
+}
+.pool-choice input {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: #08624d;
+}
+.pool-choice p,
+.demand p {
+  font-size: 13px;
+  margin: 8px 0 0;
+  line-height: 1.45;
+}
+.demand label {
+  margin: 14px 0 10px;
+}
+.demand-map {
+  height: 260px;
+  background: #e5ede7;
+  border-radius: 12px;
+  z-index: 0;
+}
+.demand table {
+  font-size: 13px;
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 12px;
+}
+.demand th,
+.demand td {
+  text-align: right;
+  padding: 7px 2px;
+  border-bottom: 1px solid #cfdfd6;
+}
+.demand :is(th, td):first-child {
+  text-align: left;
+}

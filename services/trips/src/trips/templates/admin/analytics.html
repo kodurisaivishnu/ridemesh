@@ -2,6 +2,8 @@
 {% block content %}
 <div class="module">
 <h2>Ride performance · Current filters</h2>
+<p>Scheduled <strong>{{ ops.scheduled }}</strong> · Searching <strong>{{ ops.searching }}</strong> · Offers pending <strong>{{ ops.offered }}</strong> · Timed out <strong>{{ ops.expired }}</strong></p>
+<p>Mean time to match from booking or scheduled start · {{ ops.wait|default_if_none:"No matches" }}</p>
 <table style="width:100%"><thead><tr><th>Category</th><th>Requests</th><th>Completed</th><th>Completion</th><th>Cancelled</th><th>Refunded</th><th>Gross fares</th></tr></thead>
 <tbody>{% for row in metrics %}<tr><td>{{ row.category }}</td><td>{{ row.total }}</td><td>{{ row.finished }}</td><td>{{ row.rate|floatformat:1 }}%</td><td>{{ row.cancelled }}</td><td>{{ row.refunded }}</td><td>₹{{ row.rupees|floatformat:2 }}</td></tr>{% empty %}<tr><td colspan="7">No matching rides</td></tr>{% endfor %}</tbody></table>
 <p>Completion includes all requests in the denominator. Gross fares include completed rides before fees and refunds.</p>

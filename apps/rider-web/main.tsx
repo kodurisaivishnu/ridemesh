@@ -1,3 +1,5 @@
+import { Demand } from "./Demand";
+import { TripChat } from "./TripChat";
 import { Safety, Follow } from "./Safety";
 import type { Road } from "./LiveMap";
 import { Care, type Feedback } from "./Care";
@@ -41,10 +43,16 @@ function OfferTimer({ until }: { until: string }) {
   );
 }
 type Trip = Feedback & {
+  pool: boolean;
+  paired: boolean;
+  chat_match: string | null;
   stops: Point[];
   reached: number;
   category: string;
   road: Road | null;
+  series_id: string | null;
+  series_index: number;
+  repeat_count: number;
   scheduled_at: string | null;
   promo: string;
   offer_until: string | null;
@@ -107,6 +115,9 @@ function App() {
   const [estimate, setEstimate] = useState<Quote | null>(null);
   const [quoteError, setQuoteError] = useState(false);
   const [quoteVersion, requote] = useState(0);
+  const [repeat, setRepeat] = useState(1);
+  const [picking, pick] = useState("");
+  const [reservations, setReservations] = useState<Trip[] | null>(null);
   const [when, schedule] = useState("");
   const [promo, setPromo] = useState("");
   const [shortcuts, setShortcuts] = useState<Record<string, string>>({});
@@ -115,14 +126,23 @@ function App() {
   const [stops, setStops] = useState<string[]>([]);
   const topUpKey = useRef("");
   const invalidRoute = new Set([from, ...stops, to]).size !== stops.length + 2;
+  const [pool, setPool] = useState(false);
+  const canPool = category === "STANDARD" && !stops.length && !when && !promo;
+  const pooled = pool && canPool;
   const route = {
+    ...(pooled ? { pool: true } : {}),
     ...(stops.length ? { stops: stops.map((name) => places[name]) } : {}),
     category,
     pickup: places[from],
     destination: places[to],
-    ...(when ? { scheduled_at: new Date(when).toISOString() } : {}),
+    ...(when
+      ? { repeat_count: repeat, scheduled_at: new Date(when).toISOString() }
+      : {}),
     ...(promo ? { promo } : {}),
   };
+  useEffect(() => {
+    if (!canPool) setPool(false);
+  }, [canPool]);
   const routeKey = JSON.stringify(route);
   const price = estimate?.route === routeKey ? estimate : null;
   useEffect(() => {
@@ -159,12 +179,14 @@ function App() {
     access = token,
     key?: string,
     retry = true,
+    match?: string,
   ): Promise<any> {
     const response = await fetch(path, {
       method: body ? "POST" : "GET",
       headers: {
         "Content-Type": "application/json",
         ...(access ? { Authorization: "Bearer " + access } : {}),
+        ...(match ? { "Trip-Match": match } : {}),
         ...(key ? { "Idempotency-Key": key } : {}),
       },
       body: JSON.stringify(body),
@@ -190,7 +212,7 @@ function App() {
           .finally(() => {
             renewing.current = null;
           });
-        return api(path, body, await renewing.current, key, false);
+        return api(path, body, await renewing.current, key, false, match);
       }
       logout();
     }
@@ -205,6 +227,7 @@ function App() {
   }
   function logout() {
     generation.current++;
+    setPool(false);
     setStops([]);
     topUpKey.current = "";
     chooseCategory("STANDARD");
@@ -227,6 +250,9 @@ function App() {
     setDriver("NOT_APPLIED");
     session("");
     history([]);
+    setRepeat(1);
+    pick("");
+    setReservations(null);
     confirm(false);
     warn("");
     pending.current.clear();
@@ -272,6 +298,9 @@ function App() {
       throw e;
     });
     pending.current.delete(routeKey);
+    setRepeat(1);
+    pick("");
+    setPool(false);
     setStops([]);
     schedule("");
     setPromo("");
@@ -279,6 +308,7 @@ function App() {
       [trip, ...trips.filter((t) => t.trip_id !== trip.trip_id)].slice(0, 50),
     );
     confirm(true);
+    if (trip.series_id) setReservations(await api("/trips/reservations"));
   }
   async function offline() {
     goOnline(false);
@@ -329,6 +359,7 @@ function App() {
     };
   }, [approved, token, revision]);
   const watched = trips.length > 0;
+  const showReservations = reservations !== null;
   const previous = useRef<Trip[]>([]);
   const [notice, setNotice] = useState("");
   useEffect(() => {
@@ -365,6 +396,20 @@ function App() {
             : Date.parse(t.created_at) + 300000),
     );
   const shown = assignment ?? riderTrip;
+  function chat(trip: Trip, peer: "driver" | "rider") {
+    const match = trip.chat_match;
+    if (!match) return null;
+    const url = "/trips/" + trip.trip_id + "/messages";
+    return (
+      <TripChat
+        key={trip.trip_id + match}
+        peer={peer}
+        revision={revision}
+        load={() => api(url, undefined, token, undefined, true, match)}
+        send={(text, key) => api(url, { text }, token, key, true, match)}
+      />
+    );
+  }
   const nextStop =
     assignment?.status === "IN_PROGRESS"
       ? assignment.stops[assignment.reached]
@@ -384,6 +429,11 @@ function App() {
           const result = await api("/trips");
           if (stop) return;
           history(result);
+          if (showReservations) {
+            const upcoming = await api("/trips/reservations");
+            if (stop) return;
+            setReservations(upcoming);
+          }
         }
         if (approved) {
           let body;
@@ -465,6 +515,7 @@ function App() {
     from,
     category,
     watched,
+    showReservations,
     revision,
     connected,
   ]);
@@ -563,7 +614,10 @@ function App() {
                       .join(" → ")}
                   </b>
                   <p>
-                    {assignment.category} · {rupees(assignment.fare_minor)} ·{" "}
+                    {assignment.pool ? "Pool · 2 riders" : assignment.category}{" "}
+                    ·{" "}
+                    {rupees(assignment.fare_minor * (assignment.pool ? 2 : 1))}{" "}
+                    ·{" "}
                     {assignment.status === "OFFERED"
                       ? "New ride offer"
                       : titles[assignment.status]}
@@ -716,7 +770,9 @@ function App() {
                       (trips[0].search_until
                         ? Date.parse(trips[0].search_until)
                         : Date.parse(trips[0].created_at) + 300000)
-                      ? "Searching for an available driver for up to five minutes."
+                      ? trips[0].pool && !trips[0].paired
+                        ? "Waiting up to five minutes for a second rider on this route."
+                        : "Searching for an available driver for up to five minutes."
                       : "Search ended. Cancel and request again."
                     : trips[0]?.status === "COMPLETED"
                       ? "Your ride is saved in Recent rides."
@@ -835,6 +891,24 @@ function App() {
                   <option value="XL">XL · 1.4×</option>
                 </select>
               </label>
+              {canPool && (
+                <div className="pool-choice">
+                  <label>
+                    <input
+                      type="checkbox"
+                      disabled={busy}
+                      checked={pooled}
+                      onChange={(e) => setPool(e.target.checked)}
+                    />
+                    Pool with one rider
+                  </label>
+                  <p>
+                    Half the base fare per seat. Both riders must choose the
+                    same route. Cancelling before the trip starts cancels both
+                    seats.
+                  </p>
+                </div>
+              )}
               <details className="plan">
                 <summary>Schedule, promo & saved places</summary>
                 <label>
@@ -847,11 +921,30 @@ function App() {
                   />
                 </label>
                 {when && (
+                  <label>
+                    Weekly rides
+                    <select
+                      value={repeat}
+                      disabled={busy}
+                      onChange={(e) => setRepeat(Number(e.target.value))}
+                    >
+                      {[1, 2, 3, 4].map((n) => (
+                        <option value={n} key={n}>
+                          {n === 1 ? "Just once" : n + " rides, one per week"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {when && (
                   <button
                     type="button"
                     className="link"
                     disabled={busy}
-                    onClick={() => schedule("")}
+                    onClick={() => {
+                      schedule("");
+                      setRepeat(1);
+                    }}
                   >
                     Ride now
                   </button>
@@ -908,17 +1001,26 @@ function App() {
                   "Unknown promo. Try RIDE20 or clear the code."
                 ) : when &&
                   (Date.parse(when) <= Date.now() ||
-                    Date.parse(when) > Date.now() + 30 * 86400000) ? (
-                  "Choose a future time within 30 days."
+                    Date.parse(when) + (repeat - 1) * 7 * 86400000 >
+                      Date.now() + 30 * 86400000) ? (
+                  "All rides must start within the next 30 days."
                 ) : price ? (
                   <>
                     <b>{rupees(price.fare_minor)}</b> ·{" "}
                     {(price.meters / 1000).toFixed(1)} km ·{" "}
-                    {price.multiplier.toFixed(1)}× demand
+                    {pooled
+                      ? "per seat"
+                      : price.multiplier.toFixed(1) + "× demand"}
                     <br />
                     {price.discount_minor > 0 && (
                       <strong>Saved {rupees(price.discount_minor)} · </strong>
                     )}
+                    {when && repeat > 1 && (
+                      <strong>
+                        {repeat} weekly rides ·{" "}
+                        {rupees(price.fare_minor * repeat)} total ·{" "}
+                      </strong>
+                    )}{" "}
                     Demo quote · No real charge
                   </>
                 ) : quoteError ? (
@@ -937,7 +1039,13 @@ function App() {
                 className="primary"
                 disabled={busy || invalidRoute || !price}
               >
-                {busy ? "Saving…" : when ? "Schedule ride →" : "Request ride →"}
+                {busy
+                  ? "Saving…"
+                  : when
+                    ? repeat > 1
+                      ? "Schedule " + repeat + " rides →"
+                      : "Schedule ride →"
+                    : "Request ride →"}
               </button>
             </form>
           )}
@@ -1034,7 +1142,35 @@ function App() {
             <small>
               {shown ? shown.status.replaceAll("_", " ") : "Pickup preview"}
             </small>
+            {!shown && (
+              <div>
+                {["pickup", "destination"].map((field) => (
+                  <button
+                    type="button"
+                    className="link"
+                    key={field}
+                    disabled={busy}
+                    aria-pressed={picking === field}
+                    onClick={() => pick(picking === field ? "" : field)}
+                  >
+                    Set {field} on map
+                  </button>
+                ))}
+                {picking && (
+                  <p role="status">Select a landmark dot for your {picking}.</p>
+                )}
+              </div>
+            )}
             <LiveMap
+              choose={
+                !shown && picking && !busy
+                  ? (name) => {
+                      if (picking === "pickup") start(name);
+                      else end(name);
+                      pick("");
+                    }
+                  : undefined
+              }
               road={shown ? shown.road : price}
               pickup={shown?.pickup ?? places[from]}
               destination={shown?.destination ?? places[to]}
@@ -1051,6 +1187,7 @@ function App() {
                   : ""}
               </p>
             )}
+            {shown && chat(shown, assignment ? "rider" : "driver")}
             {payments && (
               <Wallet
                 wallet={payments.wallet}
@@ -1079,11 +1216,15 @@ function App() {
             {payments && (approved || payments.earnings.length > 0) && (
               <Earnings summary={payments} />
             )}
+            {approved && (
+              <Demand places={places} load={() => api("/trips/demand")} />
+            )}
             {approved && stats && (
               <div className="performance">
                 <small>Driver performance · All time</small>
                 <h3>
-                  {stats.completed} completed · {stats.scheduled} scheduled
+                  {stats.completed} completed bookings · {stats.scheduled}{" "}
+                  scheduled
                 </h3>
                 <p>
                   Gross fares {rupees(stats.gross_minor)} · Average{" "}
@@ -1118,6 +1259,65 @@ function App() {
                 Download all rides (CSV)
               </button>
             )}
+            <button
+              className="link"
+              disabled={busy}
+              onClick={() =>
+                void run(async () =>
+                  setReservations(
+                    reservations ? null : await api("/trips/reservations"),
+                  ),
+                )
+              }
+            >
+              {reservations ? "Hide reservations" : "Upcoming reservations"}
+            </button>
+            {reservations?.length === 0 && <p>No scheduled rides.</p>}
+            {reservations?.map((t) => (
+              <section key={t.trip_id} className="trip">
+                <b>{new Date(t.scheduled_at!).toLocaleString()}</b>
+                <p>
+                  {place(t.pickup)} → {place(t.destination)} ·{" "}
+                  {rupees(t.fare_minor)}{" "}
+                  {t.series_id &&
+                    " · Week " + t.series_index + " of " + t.repeat_count}
+                </p>
+                {["cancel", ...(t.series_id ? ["cancel-series"] : [])].map(
+                  (action) => (
+                    <button
+                      key={action}
+                      className="link cancel"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(async () => {
+                          if (
+                            action === "cancel-series" &&
+                            !window.confirm(
+                              "Cancel every still-scheduled ride in this series?",
+                            )
+                          )
+                            return;
+                          await api(
+                            "/trips/" +
+                              (action === "cancel" ? t.trip_id : t.series_id) +
+                              "/" +
+                              action,
+                            {},
+                          );
+                          setReservations(await api("/trips/reservations"));
+                          history(await api("/trips"));
+                          confirm(false);
+                        })
+                      }
+                    >
+                      {action === "cancel"
+                        ? "Cancel this ride"
+                        : "Cancel remaining series"}
+                    </button>
+                  ),
+                )}
+              </section>
+            ))}
             {!trips.length && <p>Your requests will appear here.</p>}
             {trips.map((t) => (
               <div className="trip" key={t.trip_id}>
@@ -1130,8 +1330,10 @@ function App() {
                 </p>
                 <small>
                   {t.status}
+                  {t.pool ? (t.paired ? " · Pool · 2 seats" : " · Pool") : ""}
                   {t.promo ? " · " + t.promo : ""}
                 </small>
+                {shown?.trip_id !== t.trip_id && chat(t, "driver")}
                 {t.stops.length > 0 && (
                   <p>
                     {t.reached} of {t.stops.length} stops reached
@@ -1226,7 +1428,7 @@ function App() {
                       })
                     }
                   >
-                    Cancel ride
+                    {t.paired ? "Cancel both seats" : "Cancel ride"}
                   </button>
                 )}
               </div>

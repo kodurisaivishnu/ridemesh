@@ -39,3 +39,8 @@ def test_reject_delayed_and_future_samples(monkeypatch: pytest.MonkeyPatch, time
     monkeypatch.setattr(time, "time", lambda: 1000.0)
     assert not positions.update(UUID(int=1), ORIGIN, timestamp)
     client.eval.assert_not_called()
+
+
+def test_workload_only_breaks_close_contests() -> None:
+    assert positions.dispatch_score(100, 1) > positions.dispatch_score(150, 0)
+    assert positions.dispatch_score(100, 10) < positions.dispatch_score(401, 0)

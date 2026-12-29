@@ -18,7 +18,9 @@ export function LiveMap({
   driver,
   places,
   road,
+  choose,
 }: {
+  choose?: (name: string) => void;
   pickup: Point;
   destination: Point;
   driver?: Point;
@@ -67,17 +69,19 @@ export function LiveMap({
       dashArray: path.length ? undefined : "6 6",
     }).addTo(layer);
     for (const [name, p] of Object.entries(places)) {
+      if (choose) bounds.extend(xy(p));
       const origin = p.lat === pickup.lat && p.lon === pickup.lon;
       const end = p.lat === destination.lat && p.lon === destination.lon;
       const mark = L.circleMarker(xy(p), {
-        radius: origin || end ? 7 : 3,
+        radius: choose ? 10 : origin || end ? 7 : 3,
         fillOpacity: 1,
         weight: 2,
         color: "white",
         fillColor: end ? "#b83f26" : "#08624d",
       }).addTo(layer);
+      if (choose) mark.on("click", () => choose(name));
       mark.bindTooltip(name, {
-        permanent: origin || end,
+        permanent: !!choose || origin || end,
         direction: origin ? "bottom" : "top",
         offset: [0, origin ? 7 : -7],
       });
@@ -120,6 +124,7 @@ export function LiveMap({
     };
   }, [
     road,
+    choose,
     pickup.lat,
     pickup.lon,
     destination.lat,

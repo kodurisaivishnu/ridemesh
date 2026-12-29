@@ -55,7 +55,8 @@ def main() -> None:
         wallet = call("/payments", 200, token=rider)["wallet"]
         overview = call("/payments", 200, token=driver)
         if (
-            wallet["balance_minor"] != 50000 - quote["fare_minor"]
+            wallet["balance_minor"] != 50500 - quote["fare_minor"]
+            or wallet["rewards_minor"] != 500
             or overview["wallet"]["transactions"]
         ):
             raise RuntimeError("Wallet isolation")
@@ -66,7 +67,8 @@ def main() -> None:
         totals = call("/payments", 200, token=driver)["totals"]
         if (
             wallet["balance_minor"] != 50000
-            or len(wallet["transactions"]) != 3
+            or len(wallet["transactions"]) != 5
+            or wallet["rewards_minor"] != 0
             or totals["net"]
             or totals["bonuses"]
         ):

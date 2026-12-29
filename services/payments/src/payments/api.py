@@ -165,12 +165,20 @@ def wallet_overview(conn: Connection) -> dict[str, Any]:
     rows = (
         conn.execute(
             text("""
-        SELECT *,sum(amount) OVER () AS balance FROM (
+        WITH entries AS (
             SELECT j.posted_at,j.rider AS amount,j.operation,p.trip_id
             FROM journal j JOIN payments p ON j.payment_id=p.id WHERE p.rider_id=:user
+        )
+        SELECT *,sum(amount) OVER () AS balance,
+            sum(amount) FILTER (WHERE operation IN ('REWARD','REVERSAL')) OVER () AS rewards FROM (
+            SELECT * FROM entries
+            UNION ALL
+            SELECT posted_at,CASE WHEN operation='CAPTURE' THEN 500 ELSE -500 END,
+                CASE WHEN operation='CAPTURE' THEN 'REWARD' ELSE 'REVERSAL' END,trip_id
+            FROM entries WHERE operation IN ('CAPTURE','REFUND')
             UNION ALL
             SELECT posted_at,amount,'TOP_UP',NULL FROM wallet_credits WHERE rider_id=:user
-        ) movements ORDER BY posted_at DESC LIMIT 100
+        ) movements ORDER BY posted_at DESC,trip_id,operation LIMIT 100
     """),
             {"user": g.user},
         )
@@ -179,7 +187,10 @@ def wallet_overview(conn: Connection) -> dict[str, Any]:
     )
     return {
         "balance_minor": int(rows[0]["balance"]) if rows else 0,
-        "transactions": [{k: v for k, v in row.items() if k != "balance"} for row in rows],
+        "rewards_minor": int(rows[0]["rewards"] or 0) if rows else 0,
+        "transactions": [
+            {k: v for k, v in row.items() if k not in {"balance", "rewards"}} for row in rows
+        ],
     }
 
 

@@ -37,3 +37,7 @@ Scheduled rides publish `trip.requested` at booking. Optional `scheduled_at` is 
 The current trip.requested payload includes category (STANDARD or XL). Older events default to STANDARD. Dispatch reads category from the committed trip.
 
 Multi-stop bookings include ordered intermediate coordinates in `trip.requested.data.stops`. A completed ride carries only the confirmed `stop_count` for settlement. Payments treats older events without this field as zero stops. Confirmation uses the Trips API and live notifications.
+
+Pooled bookings set `pool` on `trip.requested`. The two seats retain distinct trip IDs, event sequences and settlement records. Both completion events carry a single seat fare. Neither payload contains the other rider’s account details.
+
+Weekly bookings produce one trip.requested event per ride. Each has its own trip ID, scheduled start and per-ride fare. The optional repeat_count describes the total number booked. Consumers must process each event once and leave schedule creation to Trips.

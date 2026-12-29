@@ -222,3 +222,15 @@ https-config-check: ## Validate opt-in HTTPS settings in separate processes on t
 	  echo "Checking HTTPS settings for $$service"; \
 	  $(COMPOSE_ALL) exec -T -e RIDEMESH_HTTPS=1 -e RIDEMESH_HSTS_PRELOAD=1 -e ALLOWED_HOSTS=staging.example.invalid $$service django-admin check --deploy --fail-level WARNING || exit 1; \
 	done
+
+.PHONY: chat-check
+chat-check: ## Check ride chat access, retries, replacement and cancellation cleanup
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) uv run python platform/chat_check.py
+
+.PHONY: pool-check
+pool-check: ## Verify pooled booking, cancellation, settlement and driver demand
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) uv run python platform/pool_check.py
+
+.PHONY: phase-nine-check
+phase-nine-check: ## Verify weekly reservations and cancellation through the gateway
+	TRAEFIK_PORT=$$(sed -n 's/^TRAEFIK_PORT=//p' .env) uv run python platform/phase_nine_check.py

@@ -31,3 +31,6 @@ File names use a three-digit day number so they sort in order: `day-001-2026-10-
 | [013](day-013-2026-12-24.md) | 2026-12-24 | 5 | Scheduling, discounts, saved places, driver metrics, CSV and monitoring | Live planning and recovery checks passed |
 | [014](day-014-2026-12-24.md) | 2026-12-24 | 6 | Road routes, vehicle classes, safety, sharing, reviews, analytics and deployment | Local deployment and load tests verified |
 | [015](day-015-2026-12-27.md) | 2026-12-27 | 7 | Ordered stops, wallets, driver bonuses, risk review, recovery and deployment checks | Local stack and restore drill verified |
+| [016](day-016-2026-12-27.md) | 2026-12-27 | 8 | In-app ride messages | Browser and reassignment checks passed |
+| [017](day-017-2026-12-27.md) | 2026-12-27 | 8 | Two-seat pooling, forecasts, heatmap and delivery workflow | Local integration and cloud template checks passed |
+| [018](day-018-2026-12-27.md) | 2026-12-27 | 9 | Landmark selection, weekly reservations, dispatch ranking, cashback, admin and private preview | Local checks passed, AWS untested |

@@ -1,7 +1,8 @@
 from typing import Any
 
 from django.contrib import admin
-from django.db.models import Avg, Count, Q, Sum
+from django.db.models import Avg, Count, F, Q, Sum
+from django.db.models.functions import Coalesce
 from django.http import HttpRequest
 from django.utils import timezone
 
@@ -68,6 +69,14 @@ class TripAdmin(InspectOnly):
             and "cl" in response.context_data
         ):
             trips = response.context_data["cl"].queryset
+            current = timezone.now()
+            response.context_data["ops"] = trips.aggregate(
+                scheduled=Count("pk", filter=Q(status="SCHEDULED")),
+                searching=Count("pk", filter=Q(status="REQUESTED", search_until__gt=current)),
+                expired=Count("pk", filter=Q(status="REQUESTED", search_until__lte=current)),
+                offered=Count("pk", filter=Q(status="OFFERED")),
+                wait=Avg(F("matched_at") - Coalesce("scheduled_at", "created_at")),
+            )
             completed = Q(status="COMPLETED")
             metrics = (
                 trips.order_by()

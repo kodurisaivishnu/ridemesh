@@ -6,13 +6,14 @@ from typing import Any
 from uuid import UUID
 
 from django.db import IntegrityError, transaction
-from django.db.models import F
+from django.db.models import Count, F
 from django.utils.timezone import now
 
 from . import positions
 from .events import record
 from .live import notify
 from .models import RESERVED, Receipt, RejectedRecord, Trip, TripEvent
+from .pooling import mirror, pair_waiting
 
 WINDOW = timedelta(minutes=5)
 
@@ -68,7 +69,12 @@ def offer(trip_id: UUID, driver: UUID) -> bool:
         .filter(pk=trip_id, status="REQUESTED", dispatch_ready=True, search_until__gt=now())
         .first()
     )
-    if not trip or driver == trip.rider_id or str(driver) in trip.excluded:
+    if (
+        not trip
+        or (trip.pool and not trip.peer)
+        or driver == trip.rider_id
+        or str(driver) in trip.excluded
+    ):
         return False
     sample = positions.position(driver)
     if (
@@ -82,6 +88,7 @@ def offer(trip_id: UUID, driver: UUID) -> bool:
     trip.offer_until = now() + timedelta(seconds=15)
     trip.dispatch_ready = False
     trip.save(update_fields=["status", "driver_id", "offer_until", "dispatch_ready"])
+    mirror(trip)
     notify(trip.rider_id, driver)
     return True
 
@@ -102,12 +109,18 @@ def release(trip: Trip) -> None:
     trip.save()
     if accepted:
         record(trip, "trip.requeued", {"trip_id": str(trip.id), "driver_id": str(previous)})
+    else:
+        mirror(trip)
     notify(trip.rider_id, previous)
 
 
 @transaction.atomic
 def respond(driver: UUID, trip_id: UUID, accept: bool) -> Trip | None:
-    trip = Trip.objects.select_for_update().filter(pk=trip_id, driver_id=driver).first()
+    trip = (
+        Trip.objects.select_for_update()
+        .filter(pk=trip_id, driver_id=driver, pool_guest=False)
+        .first()
+    )
     if not trip:
         return None
     if accept and trip.status == "MATCHED":
@@ -129,7 +142,9 @@ def respond(driver: UUID, trip_id: UUID, accept: bool) -> Trip | None:
 
 
 def expire() -> None:
-    pending = Trip.objects.filter(status__in=["OFFERED", "MATCHED", "DRIVER_ARRIVING"])
+    pending = Trip.objects.filter(
+        pool_guest=False, status__in=["OFFERED", "MATCHED", "DRIVER_ARRIVING"]
+    )
     for item in pending.only("id", "driver_id", "offer_until"):
         if (
             item.driver_id
@@ -171,15 +186,28 @@ def activate_due() -> None:
 def match() -> None:
     activate_due()
     expire()
-    waiting = Trip.objects.filter(
-        status="REQUESTED", dispatch_ready=True, search_until__gt=now()
-    ).order_by("created_at")
+    pair_waiting()
+    waiting = (
+        Trip.objects.filter(status="REQUESTED", dispatch_ready=True, search_until__gt=now())
+        .exclude(pool=True, peer=None)
+        .order_by("created_at")
+    )
+    if not waiting.exists():
+        return
+    workload = {
+        row["driver_id"]: row["rides"]
+        for row in Trip.objects.filter(
+            status="COMPLETED", pool_guest=False, matched_at__gte=now() - timedelta(hours=1)
+        )
+        .values("driver_id")
+        .annotate(rides=Count("pk"))
+    }
     busy = set(Trip.objects.filter(status__in=RESERVED).values_list("driver_id", flat=True))
     cache: dict[tuple[float, float, str], list[UUID]] = {}
     for trip in waiting.only("id", "pickup", "rider_id", "excluded", "category").iterator():
         key = (trip.pickup["lat"], trip.pickup["lon"], trip.category)
         if key not in cache:
-            cache[key] = positions.nearby(trip.pickup, trip.category)
+            cache[key] = positions.nearby(trip.pickup, trip.category, workload)
         for driver in cache[key]:
             if driver in busy or driver == trip.rider_id or str(driver) in trip.excluded:
                 continue

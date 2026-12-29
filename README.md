@@ -2,11 +2,15 @@
 
 A ride-hailing platform in the style of Uber, built to learn how production systems fail and how to fix them.
 
-**Phase 7 · Multi-stop rides, demo wallets and recovery** — Match a rider with a nearby approved driver, follow the vehicle on a map and complete the trip. Read the [rider guide](docs/rider-guide.md) or [download the PDF](docs/RideMesh-Rider-Guide.pdf). See the [daily progress log](docs/daily/).
+**Phase 9 · Weekly reservations, map selection and cashback** — Match a rider with a nearby approved driver, follow the vehicle on a map and complete the trip. Read the [rider guide](docs/rider-guide.md) or [download the PDF](docs/RideMesh-Rider-Guide.pdf). See the [daily progress log](docs/daily/).
+
+Read the [Phase 9 walkthrough](docs/phase-nine.md) or [download the PDF](docs/RideMesh-Phase-9.pdf). Run `make phase-nine-check` after local deployment to verify recurring reservations.
 
 Choose up to two intermediate stops, inspect your mock wallet and check driver bonuses. Read the [Phase 7 guide](docs/phase-seven.md), [PDF](docs/RideMesh-Phase-7.pdf) and [recovery notes](docs/design/recovery.md).
 
 Run `make deploy-local` to build the full local app at [port 8080](http://127.0.0.1:8080/). Read the [Phase 6 guide](docs/mobility-guide.md), [PDF](docs/RideMesh-Mobility.pdf) and [technical notes](docs/design/mobility.md). Road snapshot © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL, via OSRM.
+
+See the [pooling and demand guide](docs/pooling.md), [Phase 8 PDF](docs/RideMesh-Phase-8.pdf) and [staging instructions](deploy/README.md). After a driver accepts a solo ride, use [ride messages](docs/ride-chat.md) to coordinate pickup. Run `make chat-check` to test conversation isolation.
 
 ## Run the rider and driver demo
 

@@ -72,7 +72,14 @@ def distance(a: Position, b: Position) -> float:
     return float(h3.great_circle_distance((a["lat"], a["lon"]), (b["lat"], b["lon"]), unit="m"))
 
 
-def nearby(pickup: Position, category: str = "STANDARD") -> list[UUID]:
+def dispatch_score(meters: float, recent: int) -> float:
+    """Prefer less busy drivers within a bounded distance premium."""
+    return meters + 75 * min(recent, 4)
+
+
+def nearby(
+    pickup: Position, category: str = "STANDARD", workload: dict[UUID, int] | None = None
+) -> list[UUID]:
     pipe = store.pipeline(transaction=False)
     for bucket in h3.grid_disk(cell(pickup), 5):
         pipe.zrangebyscore("rm:cell:" + bucket, time.time(), "+inf")
@@ -88,5 +95,8 @@ def nearby(pickup: Position, category: str = "STANDARD") -> list[UUID]:
                 continue
             meters = distance(pickup, sample["position"])
             if meters <= RADIUS_M:
-                ranked.append((meters, UUID(driver)))
+                uid = UUID(driver)
+                ranked.append(
+                    (dispatch_score(meters, workload.get(uid, 0) if workload else 0), uid)
+                )
     return [driver for _, driver in sorted(ranked)]
